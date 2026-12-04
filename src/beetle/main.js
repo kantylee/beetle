@@ -105,7 +105,7 @@ link.on(MSG_TYPE.FEED, (data) => {
   const jId = data?.jellyType || JELLY_TYPE_ORDER[jellyIdx];
   const dropX = habitat.w * 0.5 + Math.max(-1, Math.min(1, angle / 75)) * (habitat.w * 0.34);
   jellies.spawn(dropX, count, jId, habitat);
-  colony.wakeBurrowed(2);
+  colony.wakeBurrowed(3, JELLY_TYPES[jId]?.icon || '🍯');
   audio.playDrop();
 });
 
@@ -466,8 +466,9 @@ canvas.addEventListener('pointerdown', (ev) => {
     colony.onTorchUpdated();
     return;
   }
+  const curJ = JELLY_TYPES[JELLY_TYPE_ORDER[jellyIdx]];
   jellies.spawn(x, 2, JELLY_TYPE_ORDER[jellyIdx], habitat);
-  colony.wakeBurrowed(1);
+  colony.wakeBurrowed(2, curJ?.icon || '🍯');
   audio.playDrop();
 });
 
@@ -550,7 +551,7 @@ function tick(now) {
     statTimer = 0;
     const st = colony.getStats();
     envBadge.textContent = `🌡️ ${st.tempC.toFixed(1)}°C · 💧 ${Math.round(st.humidity)}%`;
-    statsLine.textContent = `${currentFps} FPS · 甲蟲 ${st.beetles} · 果凍 ${st.jellyCount} · 進食 ${st.totalEaten} · 相撲 ${st.sumoCount}`;
+    statsLine.textContent = `${currentFps} FPS · 甲蟲 ${st.beetles} · 鑽土 ${st.burrowed} · 果凍 ${st.jellyCount} · 進食 ${st.totalEaten} · 相撲 ${st.sumoCount}`;
     if (speciesPanelOpen) refreshSpeciesCounts();
   }
 

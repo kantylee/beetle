@@ -135,18 +135,52 @@ export const BEETLE_SPECIES_MAP = Object.fromEntries(BEETLE_SPECIES.map((s) => [
 export function drawBeetle(ctx, b, timeSec, humidity = 68) {
   const sp = b.species;
 
-  // 若正在底層腐植土裡鑽土藏身，改畫微微起伏的發光小土丘！
+  // 若正在底層腐植土裡鑽土藏身，畫出清晰立體、會呼吸起伏的腐植土小土丘＋微露犄角尖！
   if (b.mode === 'burrow') {
-    const breath = Math.sin(timeSec * 2.2 + b.phase) * 1.6;
+    const breath = Math.sin(timeSec * 2.8 + b.phase) * 2.8;
+    const moundW = 22 + sp.size * 5;
+    const moundH = 14 + sp.size * 3.5 + breath;
     ctx.save();
     ctx.translate(b.x, b.y);
-    glowStroke(ctx, '#cfa06e', '#5c3818', 1.8, 7, () => {
-      ctx.moveTo(-18, 4);
-      ctx.quadraticCurveTo(0, -10 - breath, 18, 4);
+
+    // 柔和呼吸底光（方便辨識土丘裡藏著哪隻巨甲蟲）
+    ctx.fillStyle = sp.palette.glow;
+    ctx.globalAlpha = 0.22 + 0.1 * Math.sin(timeSec * 2.8 + b.phase);
+    ctx.beginPath();
+    ctx.ellipse(0, 1, moundW * 1.08, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 立體深色腐植土土丘本體
+    ctx.globalAlpha = 0.94;
+    ctx.fillStyle = '#2d1c0d';
+    ctx.beginPath();
+    ctx.moveTo(-moundW, 6);
+    ctx.quadraticCurveTo(-moundW * 0.45, -moundH, 0, -moundH);
+    ctx.quadraticCurveTo(moundW * 0.45, -moundH, moundW, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // 亮暖土丘輪廓＋表層細土紋
+    glowStroke(ctx, '#e2b278', '#7a491d', 2.2, 10, () => {
+      ctx.moveTo(-moundW, 6);
+      ctx.quadraticCurveTo(0, -moundH * 1.18, moundW, 6);
     });
-    // 若即將破土，露出微弱犄角尖端
-    if (b.burrowTimer < 1.2) {
-      glowDot(ctx, 0, -6 - breath, 2.2, sp.palette.core, sp.palette.glow, 8);
+    glowStroke(ctx, '#a67648', '#4a2b10', 1.2, 4, () => {
+      ctx.moveTo(-moundW * 0.55, 2);
+      ctx.quadraticCurveTo(0, -moundH * 0.55, moundW * 0.52, 2);
+    });
+    // 土粒小碎塊
+    glowDot(ctx, -moundW * 0.45, -2, 1.5, '#cfa06e', '#5c3818', 3);
+    glowDot(ctx, moundW * 0.38, -3, 1.4, '#cfa06e', '#5c3818', 3);
+
+    // 土丘頂端微露一小截甲蟲犄角／觸角尖（讓人一眼看出裡面藏著甲蟲！）
+    glowStroke(ctx, sp.palette.horn || sp.palette.core, sp.palette.glow, 1.8, 9, () => {
+      ctx.moveTo(-3, -moundH * 0.72);
+      ctx.quadraticCurveTo(0, -moundH - 5, 4, -moundH - 3);
+    });
+    if (b.burrowTimer < 1.5) {
+      glowDot(ctx, 0, -moundH - 4, 2.5, sp.palette.core, sp.palette.glow, 10);
     }
     ctx.restore();
     return;
@@ -174,16 +208,18 @@ export function drawBeetle(ctx, b, timeSec, humidity = 68) {
 
   const isFlying = b.mode === 'fly';
   const isSumo = b.mode === 'sumo';
-  const rearUp = b.rearTimer > 0 ? -0.32 : (isSumo ? -0.14 : 0);
-  const walkCycle = b.moving ? timeSec * 14 + b.phase : b.phase;
+  const isDigging = b.mode === 'digging';
+  const digProg = isDigging ? Math.max(0, Math.min(1, 1 - (b.digTimer || 0) / 0.65)) : 0;
+  const rearUp = isDigging ? 0.55 : (b.rearTimer > 0 ? -0.32 : (isSumo ? -0.14 : 0));
+  const walkCycle = (b.moving || isDigging) ? timeSec * (isDigging ? 24 : 14) + b.phase : b.phase;
   const jawOpen = isSumo
     ? 0.24 + Math.abs(Math.sin(timeSec * 16 + b.phase)) * 0.26
     : (b.rearTimer > 0 ? 0.34 : 0.06);
 
   ctx.save();
-  ctx.translate(b.x, b.y + (isFlying ? Math.sin(timeSec * 22 + b.phase) * 2.5 : 0));
+  ctx.translate(b.x, b.y + (isFlying ? Math.sin(timeSec * 22 + b.phase) * 2.5 : 0) + digProg * 14);
   ctx.rotate((b.surfaceAngle || 0) + (b.facing * rearUp));
-  ctx.scale(b.facing * scale, scale);
+  ctx.scale(b.facing * scale * (1 - digProg * 0.2), scale * (1 - digProg * 0.2));
 
   // ---------- 1. 六隻帶鉤跗節足（交替步態！） ----------
   const legColor = sp.id === 'goliath' ? '#e8f4ff' : core;

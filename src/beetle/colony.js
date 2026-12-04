@@ -134,14 +134,14 @@ export class BeetleColony {
         }
         b.wantBurrow = true;
         b.burrowCooldown = 0;
-        b.stateTimer = 0.2;
+        b.stateTimer = 0.15;
         if (b.mode === 'log') {
-          // 立刻朝向連通地面的樹幹端點爬下去！
+          // 立刻快步朝向連通地面的樹幹端點爬下去！
           b.targetLogU = b.logIdx === 2 ? 0.94 : 0.06;
         } else if (b.mode === 'ground') {
-          // 地面甲蟲 0.4~1.8 秒內直接就地開挖鑽進腐植土！
+          // 地面甲蟲 0.2~0.9 秒內直接低頭開挖鑽進腐植土！
           b.targetX = b.x;
-          b.stateTimer = 0.35 + Math.random() * 1.4;
+          b.stateTimer = 0.2 + Math.random() * 0.7;
         }
       }
     } else {
@@ -149,23 +149,30 @@ export class BeetleColony {
       for (const b of this.beetles) {
         b.wantBurrow = false;
       }
-      this.wakeBurrowed(this.beetles.length);
+      this.wakeBurrowed(this.beetles.length, '🌙');
     }
   }
 
+  _beginDigging(b) {
+    b.mode = 'digging';
+    b.digTimer = 0.65;
+    b.moving = true;
+    this.habitat.spawnSoilPuff(b.x, this.habitat.groundY);
+  }
+
   // 喚醒鑽土中的甲蟲（破土而出＋泥屑飛濺！）
-  wakeBurrowed(limit = 3) {
+  wakeBurrowed(limit = 3, icon = '✨') {
     let woken = 0;
     for (const b of this.beetles) {
-      if (b.mode === 'burrow' && woken < limit) {
+      if ((b.mode === 'burrow' || b.mode === 'digging') && woken < limit) {
         b.mode = 'ground';
         b.wantBurrow = false;
         b.y = this.habitat.groundY - 1;
         b.burrowCooldown = 14 + Math.random() * 10;
-        b.rearTimer = 0.9;
+        b.rearTimer = 1.0;
         b.targetX = Math.max(45, Math.min(this.habitat.w - 45, b.x + (Math.random() - 0.5) * 140));
         this.habitat.spawnSoilPuff(b.x, this.habitat.groundY);
-        this.habitat.spawnFloatingIcon(b.x, b.y - 26, '✨', b.species.palette.core);
+        this.habitat.spawnFloatingIcon(b.x, b.y - 26, icon, b.species.palette.core);
         this.onBurrow({ species: b.species.name, action: '破土而出！' });
         woken++;
       }
@@ -175,7 +182,7 @@ export class BeetleColony {
   // 🔦 手電筒開啟／移動時，立刻觸發趨光反應！
   onTorchUpdated() {
     if (!this.habitat.torch.on) return;
-    this.wakeBurrowed(3);
+    this.wakeBurrowed(3, '🔦');
     // 若有大王花金龜，被強光吸引立刻展翅飛向光束！
     for (const b of this.beetles) {
       if (b.species.canFly && b.mode !== 'fly' && Math.random() < 0.6) {
@@ -297,21 +304,37 @@ export class BeetleColony {
 
       if (b.mode === 'sumo') {
         this._updateSumo(b, dt, timeSec);
+      } else if (b.mode === 'digging') {
+        b.digTimer -= dt;
+        b.moving = true;
+        if (Math.random() < dt * 10) hab.spawnSoilPuff(b.x, hab.groundY);
+        if (b.digTimer <= 0) {
+          b.mode = 'burrow';
+          b.y = hab.groundY + 2;
+          b.burrowTimer = hab.isDay ? 22 : (6 + Math.random() * 5);
+          hab.spawnSoilPuff(b.x, hab.groundY);
+          this.onBurrow({ species: b.species.name, action: '鑽進腐植土裡休息了' });
+        }
       } else if (b.mode === 'burrow') {
         b.burrowTimer -= dt;
-        // 白天在土丘睡覺時偶爾冒出可愛的 z 符號！
-        if (hab.isDay && Math.random() < dt * 0.28) {
-          hab.spawnFloatingIcon(b.x + 6, b.y - 16, 'z', '#d8e8c8');
+        // 在呼吸小土丘裡睡覺時持續冒出可愛的 z 符號！
+        if (Math.random() < dt * (hab.isDay ? 0.55 : 0.35)) {
+          hab.spawnFloatingIcon(b.x + 8, b.y - 20, 'z', '#e8f5c8');
         }
-        // 夜間或手電筒照到附近，立刻破土而出！
-        const torchNear = hab.torch.on && Math.abs(b.x - hab.torch.x) < 130;
-        if (!hab.isDay || torchNear || (b.burrowTimer <= 0 && !b.wantBurrow)) {
+        // 夜間／手電筒照到附近／果凍香氣飄來，立刻破土而出！
+        const torchNear = hab.torch.on && Math.abs(b.x - hab.torch.x) < 185;
+        const aromaJelly = this.jellies.items.find((it) => Math.abs(it.x - b.x) < 230);
+        if (!hab.isDay && !b.wantBurrow && b.burrowTimer <= 0 || torchNear || aromaJelly) {
           b.mode = 'ground';
           b.wantBurrow = false;
           b.y = hab.groundY - 1;
-          b.burrowCooldown = 16 + Math.random() * 14;
-          b.rearTimer = 0.7;
+          b.burrowCooldown = 14 + Math.random() * 10;
+          b.rearTimer = 0.9;
+          if (aromaJelly) b.targetX = aromaJelly.x;
+          else if (torchNear) b.targetX = hab.torch.x;
           hab.spawnSoilPuff(b.x, hab.groundY);
+          const wakeIcon = aromaJelly ? (aromaJelly.spec.icon || '🍯') : (torchNear ? '🔦' : '🌙');
+          hab.spawnFloatingIcon(b.x, b.y - 28, wakeIcon, b.species.palette.core);
           this.onBurrow({ species: b.species.name, action: '破土鑽出來活動！' });
         }
       } else if (b.mode === 'fly') {
@@ -416,8 +439,8 @@ export class BeetleColony {
     const diff = b.targetLogU - b.logU;
     if (Math.abs(diff) > 0.012) {
       const dir = diff > 0 ? 1 : -1;
-      const baseSpd = b.species.id === 'megasoma' ? 0.062 : 0.088;
-      const spd = baseSpd * (b.wantBurrow ? 1.45 : (hab.isDay ? 0.55 : (hab.torch.on ? 1.25 : 1.0)));
+      const baseSpd = b.species.id === 'megasoma' ? 0.068 : 0.095;
+      const spd = baseSpd * (b.wantBurrow ? 2.4 : (hab.isDay ? 0.55 : (hab.torch.on ? 1.25 : 1.0)));
       b.logU = Math.max(0.05, Math.min(0.95, b.logU + dir * spd * dt));
       b.facing = dir;
       b.moving = true;
@@ -435,7 +458,8 @@ export class BeetleColony {
         b.surfaceAngle = 0;
         b.x = hab.logs[0].p0.x + 12;
         b.y = hab.groundY - 1;
-        b.targetX = b.wantBurrow ? (b.x + 30 + Math.random() * 120) : (80 + Math.random() * (hab.w - 160));
+        b.targetX = b.wantBurrow ? (b.x + 16 + Math.random() * 75) : (80 + Math.random() * (hab.w - 160));
+        if (b.wantBurrow) b.stateTimer = 0.25;
         return;
       } else if (b.logIdx === 2 && b.logU >= 0.90) {
         // 右側斜坡朽木右端 → 直達腐植土地面！
@@ -444,7 +468,8 @@ export class BeetleColony {
         b.surfaceAngle = 0;
         b.x = hab.logs[2].p2.x - 14;
         b.y = hab.groundY - 1;
-        b.targetX = b.wantBurrow ? (b.x - 30 - Math.random() * 120) : (80 + Math.random() * (hab.w - 160));
+        b.targetX = b.wantBurrow ? (b.x - 16 - Math.random() * 75) : (80 + Math.random() * (hab.w - 160));
+        if (b.wantBurrow) b.stateTimer = 0.25;
         return;
       }
 
@@ -505,13 +530,9 @@ export class BeetleColony {
       if (b.stateTimer <= 0) {
         b.stateTimer = 2.0 + Math.random() * 3.5;
 
-        // 白天想躲光的夜行甲蟲：就地挖開腐植土鑽進去！
-        if (b.wantBurrow || (b.burrowCooldown <= 0 && !gFood && !hab.torch.on && Math.random() < (hab.isDay ? 0.65 : 0.08))) {
-          b.mode = 'burrow';
-          b.y = hab.groundY + 2;
-          b.burrowTimer = hab.isDay ? 18 : (5 + Math.random() * 5);
-          hab.spawnSoilPuff(b.x, hab.groundY);
-          this.onBurrow({ species: b.species.name, action: '鑽進腐植土裡休息了' });
+        // 白天想躲光或夜間休息的甲蟲：低頭刨土鑽進底層腐植土！
+        if (b.wantBurrow || (b.burrowCooldown <= 0 && !gFood && !hab.torch.on && Math.random() < (hab.isDay ? 0.8 : 0.16))) {
+          this._beginDigging(b);
           return;
         }
 

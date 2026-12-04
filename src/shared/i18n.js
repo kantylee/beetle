@@ -137,6 +137,7 @@ const PHRASE_RULES = [
   [/待命 (.+) · 房號 (.+)/, 'Ready $1 · Room $2'],
   [/CF 全球即時/, 'CF Live'],
   [/區網/, 'LAN'],
+  [/甲蟲 (\d+) · 鑽土 (\d+) · 果凍 (\d+) · 進食 (\d+) · 相撲 (\d+)/, 'Beetles $1 · Burrowed $2 · Jelly $3 · Eaten $4 · Sumo $5'],
   [/甲蟲 (\d+) · 果凍 (\d+) · 進食 (\d+) · 相撲 (\d+)/, 'Beetles $1 · Jelly $2 · Eaten $3 · Sumo $4'],
   [/已切換食物：/, 'Food: '],
   [/放入了一隻 (.+)！/, 'Added $1!'],
