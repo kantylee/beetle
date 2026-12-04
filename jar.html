@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3D 養蟲道具箱 · 3D Beetle Toolbox</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/app-icon.svg" />
+  <link rel="stylesheet" href="./styles/jar.css" />
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="jar-stage" class="jar-stage"></div>
+
+  <header class="top-bar">
+    <div class="meter-group">
+      <div class="fill-track" title="食物存量">
+        <div id="fill-bar" class="fill-bar"></div>
+      </div>
+      <span id="angle-readout" class="angle-readout">0°</span>
+    </div>
+    <div class="top-actions">
+      <button id="btn-lang" class="sensor-btn lang-btn" data-no-i18n="1">🌐 EN</button>
+      <button id="btn-sensor" class="sensor-btn">🧭 啟用陀螺儀</button>
+    </div>
+  </header>
+
+  <div id="room-join-bar" class="room-join-bar">
+    <input id="room-input" type="text" maxlength="8" placeholder="輸入甲蟲缸 4 碼房號" autocomplete="off" />
+    <button id="btn-join-room" class="join-btn">連線</button>
+    <a class="tank-link" href="./index.html">開甲蟲缸 →</a>
+  </div>
+
+  <div id="feedback-pill" class="feedback-pill"></div>
+
+  <!-- 🪥 逗蟲毛刷觸控板 -->
+  <div id="brush-overlay" class="tool-overlay">
+    <div id="brush-pad" class="touch-pad brush-pad">
+      <div class="pad-guide">
+        <span class="big-icon">🪥</span>
+        <div>在此滑動手指撥弄甲蟲角或逗出土丘</div>
+        <small>泰坦天牛被輕撥會嘶鳴警戒，巨扁鍬會張顎舉足！</small>
+      </div>
+      <div id="brush-dot" class="pad-dot"></div>
+    </div>
+  </div>
+
+  <!-- 🔦 誘蟲手電筒控制板 -->
+  <div id="torch-overlay" class="tool-overlay">
+    <button id="btn-torch-toggle" class="torch-mode-btn">🔦 目前：手電筒已關閉</button>
+    <div id="torch-pad" class="touch-pad torch-pad">
+      <div class="pad-guide">
+        <div>滑動控制光束位置，吸引夜行甲蟲與大王花金龜！</div>
+      </div>
+      <div id="torch-dot" class="pad-dot torch"></div>
+    </div>
+  </div>
+
+  <!-- 💦 腐植土保濕噴霧覆蓋層 -->
+  <div id="mist-overlay" class="tool-overlay">
+    <button id="btn-big-mist" class="big-circle-btn mist">
+      <span class="big-icon">💦</span>
+      <span>按壓噴出腐植土保濕水霧</span>
+      <small>提升濕度，讓黃金鬼鍬形蟲爆發透亮純金光澤！</small>
+    </button>
+  </div>
+
+  <footer class="controls-dock">
+    <div id="sensor-hint" class="sensor-hint">歪斜手機或左右拖曳盒身倒果凍（立起自動補滿）</div>
+
+    <div class="slider-row">
+      <span>◀ 左倒</span>
+      <input id="tilt-slider" type="range" min="-105" max="105" value="0" step="1" aria-label="傾斜角度" />
+      <span>右倒 ▶</span>
+    </div>
+
+    <!-- 5 款甲蟲果凍與樹液 -->
+    <div class="pill-row jelly-grid">
+      <button class="pill active" data-jelly="brown_sugar">🍯 黑糖凍</button>
+      <button class="pill" data-jelly="banana">🍌 香蕉凍</button>
+      <button class="pill" data-jelly="apple">🍎 蘋果凍</button>
+      <button class="pill" data-jelly="nectar">🫐 花蜜凍</button>
+      <button class="pill" data-jelly="oak_sap">🪵 橡樹液</button>
+    </div>
+
+    <!-- 4 大養蟲道具 -->
+    <div class="pill-row tool-row-4">
+      <button class="tool-btn active" data-tool="jar">🍮 果凍盒</button>
+      <button class="tool-btn" data-tool="brush">🪥 逗蟲刷</button>
+      <button class="tool-btn" data-tool="torch">🔦 手電筒</button>
+      <button class="tool-btn" data-tool="mist">💦 保濕霧</button>
+    </div>
+  </footer>
+
+  <script type="module" src="./src/jar/main.js"></script>
+</body>
+</html>

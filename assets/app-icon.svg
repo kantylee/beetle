@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="72%">
+      <stop offset="0%" stop-color="#14291c"/>
+      <stop offset="100%" stop-color="#050b07"/>
+    </radialGradient>
+    <filter id="g"><feGaussianBlur stdDeviation="8" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="196" fill="none" stroke="#ffe26a" stroke-opacity="0.22" stroke-width="6"/>
+  <g filter="url(#g)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Giant Stag Mandibles -->
+    <path d="M214 190 C166 132 162 84 218 68 C202 104 216 124 232 138" stroke="#9ad8ff" stroke-width="15"/>
+    <path d="M298 190 C346 132 350 84 294 68 C310 104 296 124 280 138" stroke="#9ad8ff" stroke-width="15"/>
+    <!-- Pronotum & Elytra -->
+    <ellipse cx="256" cy="222" rx="64" ry="40" stroke="#ffe26a" stroke-width="16"/>
+    <ellipse cx="256" cy="340" rx="82" ry="92" stroke="#ffe26a" stroke-width="18"/>
+    <line x1="256" y1="258" x2="256" y2="430" stroke="#ffc857" stroke-width="10"/>
+    <!-- Six Tarsal Legs -->
+    <path d="M196 226 L136 184 L120 156" stroke="#5eff96" stroke-width="12"/>
+    <path d="M316 226 L376 184 L392 156" stroke="#5eff96" stroke-width="12"/>
+    <path d="M178 306 L112 308 L96 340" stroke="#5eff96" stroke-width="12"/>
+    <path d="M334 306 L400 308 L416 340" stroke="#5eff96" stroke-width="12"/>
+    <path d="M188 386 L132 426 L124 456" stroke="#5eff96" stroke-width="12"/>
+    <path d="M324 386 L380 426 L388 456" stroke="#5eff96" stroke-width="12"/>
+  </g>
+</svg>
