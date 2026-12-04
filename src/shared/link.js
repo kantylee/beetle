@@ -42,6 +42,7 @@ export class BeetleLink {
     this._wsPingTimer = null;
 
     this._initBroadcastChannel();
+    this._initPostMessageBridge();
     if (!this.embedded) {
       this._bootstrapRemoteTransport();
     }
@@ -160,6 +161,57 @@ export class BeetleLink {
       });
     } catch {
       this.bc = null;
+    }
+  }
+
+  // 同頁內嵌 iframe ↔ 主頁直連 postMessage 備援橋接（即使 BroadcastChannel 被隔離或房號重導也能 100% 即時連動！）
+  _initPostMessageBridge() {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    this._iframePeers = new Set();
+
+    window.addEventListener('message', (ev) => {
+      const data = ev.data;
+      if (!data || data.__beetleLink !== true) return;
+
+      if (data.type === '_iframe_hello') {
+        if (data.senderId === this.clientId) return;
+        if (data.fromRole !== this.role) {
+          this.localPeers.add(data.senderId);
+          if (ev.source) this._iframePeers.add(ev.source);
+          this._emitPresence();
+          if (!data.isReply && ev.source) {
+            try {
+              ev.source.postMessage({
+                __beetleLink: true,
+                type: '_iframe_hello',
+                senderId: this.clientId,
+                fromRole: this.role,
+                isReply: true,
+              }, '*');
+            } catch {}
+          }
+        }
+        return;
+      }
+
+      const msg = data.envelope;
+      if (!msg || msg.senderId === this.clientId) return;
+      if (msg.to !== this.role && msg.to !== 'all') return;
+      if (this._markSeen(msg.id)) return;
+      if (ev.source) this._iframePeers.add(ev.source);
+      this._emit(msg.type, msg.payload || {}, { via: 'postMessage', from: msg.from });
+    });
+
+    if (window.parent && window.parent !== window) {
+      try {
+        window.parent.postMessage({
+          __beetleLink: true,
+          type: '_iframe_hello',
+          senderId: this.clientId,
+          fromRole: this.role,
+          isReply: false,
+        }, '*');
+      } catch {}
     }
   }
 
@@ -423,6 +475,16 @@ export class BeetleLink {
     const envelope = { id: msgId, from: this.role, senderId: this.clientId, to: target, type, payload: enrichedPayload };
 
     if (this.bc) { try { this.bc.postMessage(envelope); } catch {} }
+    if (typeof window !== 'undefined') {
+      if (window.parent && window.parent !== window) {
+        try { window.parent.postMessage({ __beetleLink: true, envelope }, '*'); } catch {}
+      }
+      if (this._iframePeers && this._iframePeers.size > 0) {
+        for (const win of this._iframePeers) {
+          try { win.postMessage({ __beetleLink: true, envelope }, '*'); } catch {}
+        }
+      }
+    }
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       try { this.ws.send(JSON.stringify(envelope)); } catch {}
     }

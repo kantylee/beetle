@@ -117,10 +117,14 @@ link.on(MSG_TYPE.BRUSH, (data) => {
 });
 
 link.on(MSG_TYPE.TORCH, (data) => {
+  const wasOn = habitat.torch.on;
   habitat.setTorch(data?.on, data?.xNorm, data?.yNorm);
   btnTorch.textContent = habitat.torch.on ? '🔦 手電筒：開' : '🔦 手電筒：關';
   btnTorch.classList.toggle('active', habitat.torch.on);
-  if (habitat.torch.on) colony.wakeBurrowed(2);
+  if (habitat.torch.on) {
+    colony.onTorchUpdated();
+    if (!wasOn) showToast('🔦 誘蟲手電筒開啟！移動滑鼠可引導夜行甲蟲聚集');
+  }
 });
 
 link.on(MSG_TYPE.MIST, (data) => {
@@ -166,10 +170,10 @@ btnTheme.addEventListener('click', () => {
 
 btnDay.addEventListener('click', () => {
   habitat.setDay(!habitat.isDay);
+  colony.onDayNightChange(habitat.isDay);
   btnDay.textContent = habitat.isDay ? '☀️ 晨光白天' : '🌙 深夜活躍';
   btnDay.classList.toggle('active', habitat.isDay);
   if (!habitat.isDay) {
-    colony.wakeBurrowed(4);
     showToast('🌙 深夜降臨！甲蟲破土而出開始活躍巡邏');
   } else {
     showToast('☀️ 白天到囉～部分甲蟲會鑽進腐植土裡休息');
@@ -187,7 +191,7 @@ btnTorch.addEventListener('click', () => {
   btnTorch.textContent = habitat.torch.on ? '🔦 手電筒：開' : '🔦 手電筒：關';
   btnTorch.classList.toggle('active', habitat.torch.on);
   if (habitat.torch.on) {
-    colony.wakeBurrowed(2);
+    colony.onTorchUpdated();
     showToast('🔦 誘蟲手電筒開啟！移動滑鼠可引導夜行甲蟲聚集');
   }
 });
@@ -452,9 +456,14 @@ function getWorldCoords(ev) {
 
 let brushing = false;
 canvas.addEventListener('pointerdown', (ev) => {
-  const { x, y } = getWorldCoords(ev);
+  const { x, y, nx, ny } = getWorldCoords(ev);
   if (colony.handleBrush(x, y, true)) {
     brushing = true;
+    return;
+  }
+  if (habitat.torch.on) {
+    habitat.setTorch(true, nx, ny);
+    colony.onTorchUpdated();
     return;
   }
   jellies.spawn(x, 2, JELLY_TYPE_ORDER[jellyIdx], habitat);

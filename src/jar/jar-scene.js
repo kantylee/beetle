@@ -172,7 +172,17 @@ export class JellyJarScene {
     c.strokeStyle = accent;
     c.lineWidth = 4;
     c.beginPath();
-    c.roundRect(20, 20, w - 40, h - 40, 22);
+    if (typeof c.roundRect === 'function') {
+      c.roundRect(20, 20, w - 40, h - 40, 22);
+    } else {
+      const x = 20, y = 20, rw = w - 40, rh = h - 40, r = 22;
+      c.moveTo(x + r, y);
+      c.arcTo(x + rw, y, x + rw, y + rh, r);
+      c.arcTo(x + rw, y + rh, x, y + rh, r);
+      c.arcTo(x, y + rh, x, y, r);
+      c.arcTo(x, y, x + rw, y, r);
+      c.closePath();
+    }
     c.fill();
     c.stroke();
 
@@ -223,6 +233,7 @@ export class JellyJarScene {
       roughness: 0.25,
       metalness: 0.05,
     });
+    this.maxInstances = maxCount;
     this.jellyMesh = new THREE.InstancedMesh(geo, this.jellyMat, maxCount);
     this.jellyMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.jellyMesh.renderOrder = 2;
@@ -253,7 +264,7 @@ export class JellyJarScene {
 
     let idx = 0;
     const dummy = this._dummy;
-    const maxCount = this.jellyMesh.count;
+    const maxCount = this.maxInstances || this.jellyMesh.count;
 
     for (const p of physics.particles) {
       if (idx >= maxCount) break;

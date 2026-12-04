@@ -43,7 +43,61 @@ if (!isEmbedded && !roomCode) roomJoinBar.classList.add('visible');
 
 const link = new BeetleLink('jar', { room: roomCode, embedded: isEmbedded });
 const physics = new JellyJarPhysics();
-const scene = new JellyJarScene(stageEl);
+
+function createFallbackJarScene(container) {
+  const cvs = document.createElement('canvas');
+  cvs.style.cssText = 'width:100%;height:100%;display:block;';
+  container.appendChild(cvs);
+  const ctx = cvs.getContext('2d');
+  let curJelly = JELLY_TYPES.brown_sugar;
+  let statusText = '連線中…';
+  let subText = '歪斜手機或拖曳盒身倒果凍';
+  const resize = () => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    cvs.width = Math.max(200, Math.round((container.clientWidth || window.innerWidth) * dpr));
+    cvs.height = Math.max(200, Math.round((container.clientHeight || window.innerHeight) * dpr));
+  };
+  resize();
+  window.addEventListener('resize', resize);
+  return {
+    setJellyType(spec) { curJelly = spec; },
+    setLabelInfo(s, sub) { if (s != null) statusText = s; if (sub != null) subText = sub; },
+    render(phys, tiltDeg) {
+      const w = cvs.width, h = cvs.height;
+      ctx.fillStyle = '#050b07';
+      ctx.fillRect(0, 0, w, h);
+      const scale = Math.min(w, h) * 0.28;
+      ctx.save();
+      ctx.translate(w * 0.5, h * 0.45);
+      ctx.rotate((tiltDeg * Math.PI) / 180);
+      ctx.strokeStyle = curJelly.core;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(-scale * 0.82, -scale * 0.9, scale * 1.64, scale * 1.9);
+      ctx.fillStyle = curJelly.core;
+      for (const p of phys.particles) {
+        ctx.beginPath();
+        ctx.arc(p.x * scale, -p.y * scale, Math.max(3, p.r * scale), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      ctx.fillStyle = '#e8fff2';
+      ctx.font = `600 ${Math.max(13, Math.round(w * 0.032))}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText(`${curJelly.icon} ${curJelly.shortName} · ${statusText}`, w * 0.5, h * 0.14);
+      ctx.fillStyle = 'rgba(210,250,226,0.75)';
+      ctx.font = `500 ${Math.max(11, Math.round(w * 0.026))}px sans-serif`;
+      ctx.fillText(subText, w * 0.5, h * 0.18);
+    },
+  };
+}
+
+let scene;
+try {
+  scene = new JellyJarScene(stageEl);
+} catch (err) {
+  console.warn('[JellyJarScene] WebGL unavailable, using 2D fallback:', err);
+  scene = createFallbackJarScene(stageEl);
+}
 
 let currentJellyId = 'brown_sugar';
 let currentTool = 'jar';
@@ -122,23 +176,24 @@ toolButtons.forEach((btn) => btn.addEventListener('click', () => setTool(btn.dat
 // 🪥 逗蟲毛刷
 let brushing = false;
 let lastBrushSent = 0;
-function sendBrush(ev, active) {
+function sendBrush(ev, active, force = false) {
   const rect = brushPad.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
   const xNorm = Math.max(0.03, Math.min(0.97, (ev.clientX - rect.left) / rect.width));
   const yNorm = Math.max(0.06, Math.min(0.94, (ev.clientY - rect.top) / rect.height));
   brushDot.style.left = `${xNorm * 100}%`;
   brushDot.style.top = `${yNorm * 100}%`;
   brushDot.classList.toggle('active', active);
   const now = performance.now();
-  if (!active || now - lastBrushSent > 35) {
+  if (force || !active || now - lastBrushSent > 35) {
     lastBrushSent = now;
     link.send(MSG_TYPE.BRUSH, { xNorm, yNorm, active }, 'tank');
   }
 }
-brushPad.addEventListener('pointerdown', (ev) => { brushing = true; brushPad.setPointerCapture?.(ev.pointerId); sendBrush(ev, true); });
+brushPad.addEventListener('pointerdown', (ev) => { brushing = true; brushPad.setPointerCapture?.(ev.pointerId); sendBrush(ev, true, true); });
 brushPad.addEventListener('pointermove', (ev) => { if (brushing) sendBrush(ev, true); });
-brushPad.addEventListener('pointerup', (ev) => { brushing = false; sendBrush(ev, false); });
-brushPad.addEventListener('pointercancel', (ev) => { brushing = false; sendBrush(ev, false); });
+brushPad.addEventListener('pointerup', (ev) => { brushing = false; sendBrush(ev, false, true); });
+brushPad.addEventListener('pointercancel', (ev) => { brushing = false; sendBrush(ev, false, true); });
 
 // 🔦 誘蟲手電筒
 btnTorchToggle.addEventListener('click', () => {
@@ -151,7 +206,7 @@ btnTorchToggle.addEventListener('click', () => {
 
 let draggingTorch = false;
 let lastTorchSent = 0;
-function sendTorchPos(ev) {
+function sendTorchPos(ev, force = false) {
   if (!torchOn) {
     torchOn = true;
     btnTorchToggle.textContent = '🔦 目前：手電筒已開啟';
@@ -159,17 +214,18 @@ function sendTorchPos(ev) {
     torchDot.classList.add('active');
   }
   const rect = torchPad.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
   const xNorm = Math.max(0.06, Math.min(0.94, (ev.clientX - rect.left) / rect.width));
   const yNorm = Math.max(0.10, Math.min(0.90, (ev.clientY - rect.top) / rect.height));
   torchDot.style.left = `${xNorm * 100}%`;
   torchDot.style.top = `${yNorm * 100}%`;
   const now = performance.now();
-  if (now - lastTorchSent > 40) {
+  if (force || now - lastTorchSent > 40) {
     lastTorchSent = now;
     link.send(MSG_TYPE.TORCH, { on: true, xNorm, yNorm }, 'tank');
   }
 }
-torchPad.addEventListener('pointerdown', (ev) => { draggingTorch = true; torchPad.setPointerCapture?.(ev.pointerId); sendTorchPos(ev); });
+torchPad.addEventListener('pointerdown', (ev) => { draggingTorch = true; torchPad.setPointerCapture?.(ev.pointerId); sendTorchPos(ev, true); });
 torchPad.addEventListener('pointermove', (ev) => { if (draggingTorch) sendTorchPos(ev); });
 torchPad.addEventListener('pointerup', () => { draggingTorch = false; });
 torchPad.addEventListener('pointercancel', () => { draggingTorch = false; });
