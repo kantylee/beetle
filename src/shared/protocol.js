@@ -5,6 +5,7 @@ export const MSG_TYPE = {
   BRUSH: 'brush',     // 逗蟲毛刷撥弄 ({ xNorm, yNorm, active })
   TORCH: 'torch',     // 誘蟲手電筒 ({ on, xNorm, yNorm })
   MIST: 'mist',       // 腐植土保濕噴霧 ({ xNorm, strength })
+  KNOCK: 'knock',     // 敲擊樹幹／搖手機：震醒鑽土甲蟲或號召／助威相撲 ({ strength })
   SUMO: 'sumo',       // 缸內回饋：觸發甲蟲相撲對決 ({ a, b, winner })
   EAT: 'eat',         // 缸內回饋：甲蟲舔食果凍／樹液 ({ species, food })
   BURROW: 'burrow',   // 缸內回饋：甲蟲鑽土或破土而出 ({ species, action })

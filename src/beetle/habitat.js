@@ -33,11 +33,15 @@ export class BeetleHabitat {
     this.trunk = null;
     this.logs = [];
     this.jellyDish = { x: 0, y: 0, rx: 38 };
+    this.sapHollow = { x: 0, y: 0 };
     this.soilGrains = [];
+    this.grubs = [];
     this.motes = [];
     this.mistDrops = [];
+    this.glassDrops = [];
     this.sparks = [];
     this.soilPuffs = [];
+    this.woodChips = [];
     this.floatingIcons = [];
 
     this._rebuildGeometry();
@@ -138,6 +142,8 @@ export class BeetleHabitat {
     ];
 
     this.jellyDish = { x: w * 0.56, y: gY - 2, rx: 40 };
+    // 老橡樹主幹上的天然滲液樹洞（會緩慢滲出琥珀樹液）
+    this.sapHollow = { x: trunkX + 6, y: gY - 96 };
   }
 
   _seedParticles() {
@@ -152,6 +158,12 @@ export class BeetleHabitat {
         a: 0.22 + Math.random() * 0.4,
       });
     }
+
+    // 2 隻藏在底層腐植土剖面裡緩慢蠕動的可愛白胖甲蟲幼蟲（雞母蟲）
+    this.grubs = [
+      { x: this.w * 0.30, y: gY + 38, dir: 1, phase: 0.4 },
+      { x: this.w * 0.74, y: gY + 44, dir: -1, phase: 2.7 },
+    ];
 
     this.motes = [];
     const nMotes = Math.max(20, Math.round(this.w / 30));
@@ -211,7 +223,34 @@ export class BeetleHabitat {
         life: 1.5 + Math.random() * 1.0,
       });
     }
+    // 前景玻璃凝結滑落水珠！
+    const dropCount = Math.round(12 * strength);
+    for (let i = 0; i < dropCount; i++) {
+      if (this.glassDrops.length >= 28) this.glassDrops.shift();
+      this.glassDrops.push({
+        x: Math.max(24, Math.min(this.w - 24, cx + (Math.random() - 0.5) * 280)),
+        y: BEETLE_CONFIG.roofY + 26 + Math.random() * (this.groundY * 0.55),
+        r: 2.0 + Math.random() * 2.4,
+        vy: 12 + Math.random() * 22,
+        life: 4.5 + Math.random() * 3.5,
+        maxLife: 8.0,
+        trailY: 0,
+      });
+    }
     this.humidity = Math.min(96, this.humidity + 14 * strength);
+  }
+
+  spawnWoodChips(x, y) {
+    for (let i = 0; i < 6; i++) {
+      this.woodChips.push({
+        x: x + (Math.random() - 0.5) * 10,
+        y: y - 4,
+        vx: (Math.random() - 0.5) * 42,
+        vy: -16 - Math.random() * 28,
+        r: 1.4 + Math.random() * 1.4,
+        life: 0.65 + Math.random() * 0.3,
+      });
+    }
   }
 
   spawnSoilPuff(x, y) {
@@ -290,6 +329,30 @@ export class BeetleHabitat {
       p.vy += 170 * dt;
       p.life -= dt;
       if (p.life <= 0) this.soilPuffs.splice(i, 1);
+    }
+
+    for (let i = this.woodChips.length - 1; i >= 0; i--) {
+      const c = this.woodChips[i];
+      c.x += c.vx * dt;
+      c.y += c.vy * dt;
+      c.vy += 150 * dt;
+      c.life -= dt;
+      if (c.life <= 0 || c.y > this.groundY + 4) this.woodChips.splice(i, 1);
+    }
+
+    for (let i = this.glassDrops.length - 1; i >= 0; i--) {
+      const d = this.glassDrops[i];
+      d.life -= dt;
+      const slide = d.vy * (0.4 + 0.6 * Math.abs(Math.sin(timeSec * 1.8 + i)));
+      d.y += slide * dt;
+      d.trailY = Math.min(24, d.trailY + slide * dt * 0.5);
+      if (d.life <= 0 || d.y > this.h - 12) this.glassDrops.splice(i, 1);
+    }
+
+    for (const g of this.grubs) {
+      g.x += g.dir * 3.5 * dt;
+      if (g.x < 48) g.dir = 1;
+      if (g.x > this.w - 48) g.dir = -1;
     }
 
     for (let i = this.sparks.length - 1; i >= 0; i--) {
@@ -422,6 +485,22 @@ export class BeetleHabitat {
       ctx.lineTo(tk.x + 9, tk.botY - 18);
     });
 
+    // 老橡樹主幹天然樹洞＋緩慢湧出的琥珀樹液
+    if (this.sapHollow) {
+      const sh = this.sapHollow;
+      ctx.save();
+      ctx.fillStyle = 'rgba(20, 10, 4, 0.85)';
+      ctx.beginPath();
+      ctx.ellipse(sh.x, sh.y, 8, 12, 0.1, 0, Math.PI * 2);
+      ctx.fill();
+      glowStroke(ctx, '#ffbe55', '#b86200', 1.5, 8, () => {
+        ctx.ellipse(sh.x, sh.y, 8, 12, 0.1, 0, Math.PI * 2);
+      });
+      const drip = (timeSec * 0.45) % 1;
+      glowDot(ctx, sh.x + 1, sh.y + 8 + drip * 14, 2.2 * (1 - drip * 0.4), '#ffd875', '#ff9500', 9);
+      ctx.restore();
+    }
+
     // 右側支撐主橫幹的短朽木樁（確保主橫幹右端穩穩落地支撐）
     const p2 = this.logs[0].p2;
     glowStroke(ctx, '#b88652', GLOW_PALETTE.barkGlow, 7, 7, () => {
@@ -480,6 +559,25 @@ export class BeetleHabitat {
       ctx.restore();
     }
 
+    // 地下剖面透視：淡淡地下土穴與 C 字捲曲蠕動的白胖甲蟲幼蟲（雞母蟲）
+    for (const g of this.grubs) {
+      const wriggle = Math.sin(timeSec * 2.4 + g.phase) * 0.15;
+      ctx.save();
+      ctx.translate(g.x, g.y);
+      ctx.scale(g.dir, 1);
+      ctx.fillStyle = 'rgba(18, 10, 4, 0.55)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 18, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 0.72;
+      glowStroke(ctx, '#f7f2dc', '#a89a6e', 4.6, 5, () => {
+        ctx.arc(0, 1, 6.2, 0.4 + wriggle, Math.PI * 1.48 - wriggle);
+      });
+      // 小橘褐頭部
+      glowDot(ctx, 5.2, -3.2, 2.0, '#d98c4a', '#7a3b0c', 4);
+      ctx.restore();
+    }
+
     // 木製雙孔果凍台（中央偏右地面，方便上下層甲蟲前來舔食）
     const d = this.jellyDish;
     glowStroke(ctx, '#e8ba80', '#8f551a', 2.2, 8, () => {
@@ -533,6 +631,41 @@ export class BeetleHabitat {
       ctx.save();
       ctx.globalAlpha = Math.min(0.85, p.life * 1.4);
       glowDot(ctx, p.x, p.y, p.r, '#d9a973', '#6e4219', 5);
+      ctx.restore();
+    }
+
+    // 天牛啃木木屑粒子
+    for (const c of this.woodChips) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(0.85, c.life * 1.3);
+      glowDot(ctx, c.x, c.y, c.r, '#f2cca0', '#9c6228', 4);
+      ctx.restore();
+    }
+
+    // 前景玻璃滑落保濕水珠（帶反光高光與微弱水痕）
+    for (const d of this.glassDrops) {
+      const a = Math.min(0.72, (d.life / d.maxLife) * 1.1);
+      ctx.save();
+      ctx.globalAlpha = a * 0.4;
+      ctx.strokeStyle = '#9cf5ff';
+      ctx.lineWidth = Math.max(1, d.r * 0.55);
+      ctx.beginPath();
+      ctx.moveTo(d.x, d.y - d.trailY);
+      ctx.lineTo(d.x, d.y);
+      ctx.stroke();
+
+      ctx.globalAlpha = a;
+      ctx.fillStyle = 'rgba(180, 248, 255, 0.35)';
+      ctx.beginPath();
+      ctx.ellipse(d.x, d.y, d.r, d.r * 1.32, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(220, 252, 255, 0.85)';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(d.x - d.r * 0.32, d.y - d.r * 0.38, d.r * 0.3, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
 

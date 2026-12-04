@@ -20,6 +20,7 @@ const roomPill = document.getElementById('room-pill');
 const envBadge = document.getElementById('env-badge');
 const statsLine = document.getElementById('stats-line');
 const toastEl = document.getElementById('toast');
+const beetleCardEl = document.getElementById('beetle-card');
 
 const modeButtons = document.querySelectorAll('.seg-btn');
 const btnTheme = document.getElementById('btn-theme');
@@ -131,6 +132,21 @@ link.on(MSG_TYPE.MIST, (data) => {
   habitat.sprayMist(Number(data?.xNorm ?? 0.5), Number(data?.strength ?? 1.0));
   audio.playMist();
   showToast('💦 保濕噴霧滋潤腐植土！黃金鬼鍬形蟲金光更透亮');
+});
+
+link.on(MSG_TYPE.KNOCK, () => {
+  audio.playKnock();
+  if (colony.hasActiveSumo()) {
+    colony.cheerSumo();
+    showToast('🔥 敲木助威！場上巨甲蟲鬥志飆升！');
+  } else {
+    colony.wakeBurrowed(4, '🪵');
+    if (colony.triggerSumoShowdown()) {
+      showToast('🪵 敲響老橡樹幹！號召巨甲蟲上樹相撲！');
+    } else {
+      showToast('🪵 敲響老橡樹幹，震醒底層腐植土裡的甲蟲！');
+    }
+  }
 });
 
 link.on('presence', (p) => {
@@ -455,8 +471,35 @@ function getWorldCoords(ev) {
 }
 
 let brushing = false;
+let inspectedBeetle = null;
+let cardHideTimer = null;
+
+function updateBeetleCard(b) {
+  if (!beetleCardEl) return;
+  if (!b) {
+    beetleCardEl.classList.remove('show');
+    return;
+  }
+  const crown = b.isChampion ? ' 👑 霸主' : '';
+  beetleCardEl.innerHTML =
+    `<div class="bc-head"><span>🪲 ${b.species.name}${crown}</span></div>` +
+    `<div class="bc-meta"><span>📏 ${b.lengthMm.toFixed(1)} mm</span><span>⚔️ ${b.sumoWins || 0} 勝</span></div>` +
+    `<div class="bc-status">${colony.getBeetleStatus(b)}</div>`;
+  beetleCardEl.classList.add('show');
+}
+
 canvas.addEventListener('pointerdown', (ev) => {
   const { x, y, nx, ny } = getWorldCoords(ev);
+  if (colony.hasActiveSumo() && colony.cheerSumo(x)) {
+    return;
+  }
+  const picked = colony.pickBeetleAt(x, y, 44);
+  if (picked) {
+    inspectedBeetle = picked;
+    updateBeetleCard(picked);
+    clearTimeout(cardHideTimer);
+    cardHideTimer = setTimeout(() => { inspectedBeetle = null; updateBeetleCard(null); }, 4200);
+  }
   if (colony.handleBrush(x, y, true)) {
     brushing = true;
     return;
@@ -480,10 +523,19 @@ canvas.addEventListener('pointermove', (ev) => {
   if (brushing) {
     colony.handleBrush(x, y, true);
   }
+  const hovered = colony.pickBeetleAt(x, y, 36);
+  if (hovered) {
+    inspectedBeetle = hovered;
+    updateBeetleCard(hovered);
+    clearTimeout(cardHideTimer);
+  } else if (!cardHideTimer && inspectedBeetle) {
+    inspectedBeetle = null;
+    updateBeetleCard(null);
+  }
 });
 
 canvas.addEventListener('pointerup', () => { brushing = false; habitat.setBrush(0, 0, false); });
-canvas.addEventListener('pointerleave', () => { brushing = false; habitat.setBrush(0, 0, false); });
+canvas.addEventListener('pointerleave', () => { brushing = false; habitat.setBrush(0, 0, false); inspectedBeetle = null; updateBeetleCard(null); });
 canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
 
 // 1:1 等比例縮放（寬屏自動展開全景樹林，零拉伸！）
@@ -553,6 +605,7 @@ function tick(now) {
     envBadge.textContent = `🌡️ ${st.tempC.toFixed(1)}°C · 💧 ${Math.round(st.humidity)}%`;
     statsLine.textContent = `${currentFps} FPS · 甲蟲 ${st.beetles} · 鑽土 ${st.burrowed} · 果凍 ${st.jellyCount} · 進食 ${st.totalEaten} · 相撲 ${st.sumoCount}`;
     if (speciesPanelOpen) refreshSpeciesCounts();
+    if (inspectedBeetle) updateBeetleCard(inspectedBeetle);
   }
 
   requestAnimationFrame(tick);

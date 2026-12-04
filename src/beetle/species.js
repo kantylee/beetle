@@ -13,6 +13,7 @@ export const BEETLE_SPECIES = [
     group: 'stag',
     palette: GLOW_PALETTE.palawan,
     size: 1.24,
+    mmRange: [98, 111],
     power: 96,
     canFly: false,
   },
@@ -23,6 +24,7 @@ export const BEETLE_SPECIES = [
     group: 'stag',
     palette: GLOW_PALETTE.sumatra,
     size: 1.24,
+    mmRange: [92, 106],
     power: 98,
     canFly: false,
   },
@@ -33,6 +35,7 @@ export const BEETLE_SPECIES = [
     group: 'longhorn',
     palette: GLOW_PALETTE.titan,
     size: 1.32,
+    mmRange: [148, 169],
     power: 90,
     canFly: false,
     hisses: true,
@@ -44,6 +47,7 @@ export const BEETLE_SPECIES = [
     group: 'longhorn',
     palette: GLOW_PALETTE.macrodontia,
     size: 1.30,
+    mmRange: [142, 168],
     power: 93,
     canFly: false,
     hisses: true,
@@ -55,6 +59,7 @@ export const BEETLE_SPECIES = [
     group: 'rhino',
     palette: GLOW_PALETTE.hercules,
     size: 1.30,
+    mmRange: [148, 174],
     power: 99,
     canFly: false,
   },
@@ -65,6 +70,7 @@ export const BEETLE_SPECIES = [
     group: 'rhino',
     palette: GLOW_PALETTE.caucasus,
     size: 1.22,
+    mmRange: [112, 130],
     power: 95,
     canFly: false,
   },
@@ -75,6 +81,7 @@ export const BEETLE_SPECIES = [
     group: 'rhino',
     palette: GLOW_PALETTE.kabuto,
     size: 1.02,
+    mmRange: [72, 86],
     power: 78,
     canFly: false,
   },
@@ -85,7 +92,8 @@ export const BEETLE_SPECIES = [
     group: 'rhino',
     palette: GLOW_PALETTE.megasoma,
     size: 1.26,
-    power: 92,
+    mmRange: [114, 132],
+    power: 94,
     canFly: false,
   },
   {
@@ -95,6 +103,7 @@ export const BEETLE_SPECIES = [
     group: 'stag',
     palette: GLOW_PALETTE.giraffe,
     size: 1.20,
+    mmRange: [104, 120],
     power: 88,
     canFly: false,
   },
@@ -105,6 +114,7 @@ export const BEETLE_SPECIES = [
     group: 'stag',
     palette: GLOW_PALETTE.allotopus,
     size: 1.04,
+    mmRange: [68, 80],
     power: 82,
     canFly: false,
   },
@@ -115,6 +125,7 @@ export const BEETLE_SPECIES = [
     group: 'stag',
     palette: GLOW_PALETTE.rainbow,
     size: 0.98,
+    mmRange: [56, 68],
     power: 75,
     canFly: false,
   },
@@ -125,6 +136,7 @@ export const BEETLE_SPECIES = [
     group: 'flower',
     palette: GLOW_PALETTE.goliath,
     size: 1.15,
+    mmRange: [94, 110],
     power: 72,
     canFly: true,
   },
@@ -174,6 +186,18 @@ export function drawBeetle(ctx, b, timeSec, humidity = 68) {
     glowDot(ctx, -moundW * 0.45, -2, 1.5, '#cfa06e', '#5c3818', 3);
     glowDot(ctx, moundW * 0.38, -3, 1.4, '#cfa06e', '#5c3818', 3);
 
+    // 地下剖面透視：在腐植土裡隱約可見甲蟲蜷縮休息的微光剪影！
+    ctx.save();
+    ctx.globalAlpha = 0.28 + 0.08 * Math.sin(timeSec * 2.8 + b.phase);
+    ctx.fillStyle = sp.palette.glow;
+    ctx.beginPath();
+    ctx.ellipse(0, 20, 15 * sp.size, 8 * sp.size, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = sp.palette.core;
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    ctx.restore();
+
     // 土丘頂端微露一小截甲蟲犄角／觸角尖（讓人一眼看出裡面藏著甲蟲！）
     glowStroke(ctx, sp.palette.horn || sp.palette.core, sp.palette.glow, 1.8, 9, () => {
       ctx.moveTo(-3, -moundH * 0.72);
@@ -205,20 +229,31 @@ export function drawBeetle(ctx, b, timeSec, humidity = 68) {
     glow = '#ffd000';
     glowBlur = 18;
   }
+  // 💧 長戟大兜蟲真實生態特性：高濕度時鞘翅會由金黃逐漸轉為深橄欖暗金！
+  if (sp.id === 'hercules' && humidity > 74) {
+    const t = Math.min(1, (humidity - 74) / 20);
+    core = t > 0.55 ? '#8f843a' : '#c7b24c';
+    glow = t > 0.55 ? '#594f14' : '#9c7800';
+  }
 
   const isFlying = b.mode === 'fly';
   const isSumo = b.mode === 'sumo';
   const isDigging = b.mode === 'digging';
+  const isTossed = b.mode === 'tossed';
   const digProg = isDigging ? Math.max(0, Math.min(1, 1 - (b.digTimer || 0) / 0.65)) : 0;
   const rearUp = isDigging ? 0.55 : (b.rearTimer > 0 ? -0.32 : (isSumo ? -0.14 : 0));
-  const walkCycle = (b.moving || isDigging) ? timeSec * (isDigging ? 24 : 14) + b.phase : b.phase;
+  const walkCycle = (b.moving || isDigging || isTossed) ? timeSec * (isDigging || isTossed ? 24 : 14) + b.phase : b.phase;
   const jawOpen = isSumo
     ? 0.24 + Math.abs(Math.sin(timeSec * 16 + b.phase)) * 0.26
     : (b.rearTimer > 0 ? 0.34 : 0.06);
 
   ctx.save();
   ctx.translate(b.x, b.y + (isFlying ? Math.sin(timeSec * 22 + b.phase) * 2.5 : 0) + digProg * 14);
-  ctx.rotate((b.surfaceAngle || 0) + (b.facing * rearUp));
+  if (isTossed) {
+    ctx.rotate(b.spinAngle || 0);
+  } else {
+    ctx.rotate((b.surfaceAngle || 0) + (b.facing * rearUp));
+  }
   ctx.scale(b.facing * scale * (1 - digProg * 0.2), scale * (1 - digProg * 0.2));
 
   // ---------- 1. 六隻帶鉤跗節足（交替步態！） ----------
@@ -450,4 +485,22 @@ export function drawBeetle(ctx, b, timeSec, humidity = 68) {
   }
 
   ctx.restore();
+
+  // 👑 相撲連勝霸主專屬發光金冠！
+  if (b.isChampion && !isDigging && !isTossed) {
+    const cy = b.y - 26 * scale + Math.sin(timeSec * 4 + b.phase) * 1.8;
+    ctx.save();
+    ctx.translate(b.x, cy);
+    glowStroke(ctx, '#ffe866', '#ff9d00', 1.7, 10, () => {
+      ctx.moveTo(-7, 2);
+      ctx.lineTo(-8, -5);
+      ctx.lineTo(-3, -1);
+      ctx.lineTo(0, -7);
+      ctx.lineTo(3, -1);
+      ctx.lineTo(8, -5);
+      ctx.lineTo(7, 2);
+      ctx.closePath();
+    });
+    ctx.restore();
+  }
 }

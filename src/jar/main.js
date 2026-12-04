@@ -33,6 +33,7 @@ const torchDot = document.getElementById('torch-dot');
 
 const mistOverlay = document.getElementById('mist-overlay');
 const mistBtn = document.getElementById('btn-big-mist');
+const knockBtn = document.getElementById('btn-knock');
 
 const params = new URLSearchParams(window.location.search);
 const isEmbedded = params.get('embedded') === '1';
@@ -122,7 +123,21 @@ function joinEnteredRoom() {
 btnJoinRoom.addEventListener('click', joinEnteredRoom);
 roomInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') joinEnteredRoom(); });
 
-const tiltInput = new TiltInput((msg) => { sensorHint.textContent = msg; });
+function triggerKnock(strength = 1.0) {
+  link.send(MSG_TYPE.KNOCK, { strength }, 'tank');
+  if (knockBtn) {
+    knockBtn.classList.add('pulse');
+    setTimeout(() => knockBtn.classList.remove('pulse'), 180);
+  }
+  if (navigator.vibrate) navigator.vibrate([18, 25, 18]);
+  showFeedback('🪵 敲響樹幹！喚醒甲蟲或助威相撲！');
+}
+if (knockBtn) knockBtn.addEventListener('click', () => triggerKnock(1.0));
+
+const tiltInput = new TiltInput(
+  (msg) => { sensorHint.textContent = msg; },
+  (strength) => { triggerKnock(strength); }
+);
 tiltInput.attachDragElement(stageEl);
 
 tiltSlider.addEventListener('input', () => {
@@ -253,8 +268,8 @@ link.on(MSG_TYPE.SUMO, (data) => {
 });
 
 link.on(MSG_TYPE.EAT, (data) => {
-  if (navigator.vibrate) navigator.vibrate(12);
-  showFeedback(`🍯 ${data.species} · ${data.food}`);
+  if (navigator.vibrate) navigator.vibrate(data.isFavorite ? [14, 22, 14] : 12);
+  showFeedback(data.isFavorite ? `💛 ${data.species} 超愛${data.food}！` : `🍯 ${data.species} · ${data.food}`);
 });
 
 link.on(MSG_TYPE.BURROW, (data) => {

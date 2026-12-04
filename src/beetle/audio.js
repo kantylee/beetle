@@ -176,4 +176,24 @@ export class BeetleAudio {
     g.connect(this.ctx.destination);
     src.start();
   }
+
+  // 敲擊老橡樹幹低沉空心木響
+  playKnock() {
+    if (!this.enabled) return;
+    this._ensureCtx();
+    if (!this.ctx) return;
+
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(210, t);
+    osc.frequency.exponentialRampToValueAtTime(86, t + 0.11);
+    g.gain.setValueAtTime(0.16, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+    osc.connect(g);
+    g.connect(this.ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.15);
+  }
 }

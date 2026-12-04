@@ -38,9 +38,13 @@ export class BeetleColony {
       ? this.habitat.getLogPoint(logIdx, logU)
       : { x: 50 + Math.random() * (this.habitat.w - 100), y: this.habitat.groundY - 1, angle: 0 };
 
+    const [mmMin, mmMax] = sp.mmRange || [80, 100];
+    const lengthMm = Number((mmMin + Math.random() * (mmMax - mmMin)).toFixed(1));
+
     const b = {
       id: `${speciesId}-${Math.random().toString(36).slice(2, 7)}`,
       species: sp,
+      lengthMm,
       x: initial ? pt.x : this.habitat.w * (0.2 + Math.random() * 0.6),
       y: initial ? pt.y : this.habitat.groundY - 2,
       vx: 0,
@@ -49,7 +53,7 @@ export class BeetleColony {
       surfaceAngle: pt.angle || 0,
       phase: Math.random() * Math.PI * 2,
 
-      // 'log' | 'ground' | 'sumo' | 'burrow' | 'fly'
+      // 'log' | 'ground' | 'sumo' | 'digging' | 'burrow' | 'fly' | 'tossed'
       mode: initial ? (onLog ? 'log' : 'ground') : 'ground',
       logIdx,
       logU,
@@ -57,11 +61,17 @@ export class BeetleColony {
       targetX: pt.x,
       moving: false,
       wantBurrow: false,
+      digTimer: 0,
 
       flyTarget: null,
+      spin: 0,
+      spinAngle: 0,
 
       sumoPartner: null,
       sumoTimer: 0,
+      sumoPush: 0,
+      sumoWins: 0,
+      isChampion: false,
       sumoCooldown: 3 + Math.random() * 4,
       fightBoost: 0,
 
@@ -230,10 +240,73 @@ export class BeetleColony {
     return true;
   }
 
+  _refreshChampion() {
+    let best = null;
+    for (const b of this.beetles) {
+      b.isChampion = false;
+      if (b.sumoWins > 0 && (!best || b.sumoWins > best.sumoWins)) best = b;
+    }
+    if (best) best.isChampion = true;
+  }
+
+  hasActiveSumo() {
+    return this.beetles.some((b) => b.mode === 'sumo');
+  }
+
+  // 觀眾點擊或搖晃手機替相撲甲蟲助威！
+  cheerSumo(x = null) {
+    const fighters = this.beetles.filter((b) => b.mode === 'sumo');
+    if (fighters.length === 0) return false;
+    let target = fighters[0];
+    if (x !== null && x !== undefined) {
+      let bestD = Infinity;
+      for (const f of fighters) {
+        const d = Math.abs(f.x - x);
+        if (d < bestD) { bestD = d; target = f; }
+      }
+    } else {
+      target = fighters[Math.floor(Math.random() * fighters.length)];
+    }
+    const partner = target.sumoPartner;
+    target.fightBoost = Math.max(target.fightBoost, 8);
+    if (partner) {
+      // 朝對手方向大力推進！
+      const pushDir = target.id < partner.id ? 1 : -1;
+      const leader = target.id < partner.id ? target : partner;
+      leader.sumoPush = Math.max(-42, Math.min(42, (leader.sumoPush || 0) + pushDir * 11));
+      this.habitat.spawnClashSparks((target.x + partner.x) * 0.5, (target.y + partner.y) * 0.5 - 12, 8);
+    }
+    this.habitat.spawnFloatingIcon(target.x, target.y - 34, '🔥', '#ff9e44');
+    this.onClash();
+    return true;
+  }
+
+  pickBeetleAt(x, y, maxDist = 42) {
+    let best = null;
+    let bestD = maxDist;
+    for (const b of this.beetles) {
+      const cy = b.mode === 'burrow' ? b.y - 4 : b.y - 12;
+      const d = Math.hypot(b.x - x, cy - y);
+      if (d < bestD) { bestD = d; best = b; }
+    }
+    return best;
+  }
+
+  getBeetleStatus(b) {
+    if (b.mode === 'sumo') return '樹幹相撲角力中';
+    if (b.mode === 'burrow') return '腐植土熟睡中';
+    if (b.mode === 'digging') return '低頭刨土藏身中';
+    if (b.mode === 'fly') return '展翅嗡嗡低飛中';
+    if (b.mode === 'tossed') return '被撬飛翻滾中！';
+    if (b.eatCooldown > 0.4) return '大口舔食果凍中';
+    if (this.habitat.torch.on) return '被手電筒吸引聚集';
+    return b.mode === 'log' ? '樹幹霸氣巡邏中' : '腐植土表層探索中';
+  }
+
   // 一鍵號召「樹幹相撲賽」
   triggerSumoShowdown() {
-    this.wakeBurrowed(2);
-    const candidates = this.beetles.filter((b) => b.mode !== 'sumo' && b.mode !== 'fly' && b.species.id !== 'goliath');
+    this.wakeBurrowed(2, '⚔️');
+    const candidates = this.beetles.filter((b) => b.mode !== 'sumo' && b.mode !== 'fly' && b.mode !== 'tossed' && b.species.id !== 'goliath');
     if (candidates.length < 2) return false;
     const a = candidates[0];
     const b = candidates[1];
@@ -256,8 +329,10 @@ export class BeetleColony {
     b.mode = 'sumo';
     a.sumoPartner = b;
     b.sumoPartner = a;
-    a.sumoTimer = 2.6;
-    b.sumoTimer = 2.6;
+    a.sumoTimer = 3.0;
+    b.sumoTimer = 3.0;
+    a.sumoPush = 0;
+    b.sumoPush = 0;
     a.facing = b.x >= a.x ? 1 : -1;
     b.facing = -a.facing;
     this.sumoCount++;
@@ -267,28 +342,34 @@ export class BeetleColony {
   }
 
   _finishSumo(a, b) {
-    const scoreA = a.species.power + Math.random() * 24 + (a.fightBoost > 0 ? 10 : 0);
-    const scoreB = b.species.power + Math.random() * 24 + (b.fightBoost > 0 ? 10 : 0);
+    const pushBias = (a.sumoPush || 0) * 0.8;
+    const scoreA = a.species.power + Math.random() * 18 + (a.fightBoost > 0 ? 10 : 0) + pushBias;
+    const scoreB = b.species.power + Math.random() * 18 + (b.fightBoost > 0 ? 10 : 0) - pushBias;
     const winner = scoreA >= scoreB ? a : b;
     const loser = winner === a ? b : a;
 
-    winner.rearTimer = 1.6;
-    this.habitat.spawnClashSparks((a.x + b.x) * 0.5, (a.y + b.y) * 0.5 - 12, 14);
-    this.habitat.spawnFloatingIcon(winner.x, winner.y - 36, '★', '#ffe566');
+    winner.sumoWins = (winner.sumoWins || 0) + 1;
+    this._refreshChampion();
+    winner.rearTimer = 1.8;
+    this.habitat.spawnClashSparks((a.x + b.x) * 0.5, (a.y + b.y) * 0.5 - 12, 16);
+    this.habitat.spawnFloatingIcon(winner.x, winner.y - 38, '👑', '#ffe566');
     this.onClash();
-    this.onSumo({ a: a.species.name, b: b.species.name, winner: winner.species.name });
+    this.onSumo({ a: a.species.name, b: b.species.name, winner: winner.species.name, wins: winner.sumoWins });
 
     const pushDir = loser.x >= winner.x ? 1 : -1;
-    for (const bt of [winner, loser]) {
-      bt.sumoPartner = null;
-      bt.sumoCooldown = 9 + Math.random() * 8;
-      bt.mode = bt.logIdx >= 0 ? 'log' : 'ground';
-    }
-    if (loser.mode === 'log') {
-      loser.targetLogU = Math.max(0.1, Math.min(0.9, loser.logU + pushDir * 0.25));
-    } else {
-      loser.targetX = Math.max(40, Math.min(this.habitat.w - 40, loser.x + pushDir * 95));
-    }
+    winner.sumoPartner = null;
+    winner.sumoCooldown = 9 + Math.random() * 8;
+    winner.mode = winner.logIdx >= 0 ? 'log' : 'ground';
+
+    // 勝方把敗方霸氣「撬飛翻滾」落回鬆軟腐植土（無傷害、彈一下爬起來）！
+    loser.sumoPartner = null;
+    loser.sumoCooldown = 10 + Math.random() * 8;
+    loser.mode = 'tossed';
+    loser.logIdx = -1;
+    loser.vx = pushDir * (105 + Math.random() * 45);
+    loser.vy = -(135 + Math.random() * 45);
+    loser.spin = pushDir * (7.5 + Math.random() * 3.5);
+    loser.spinAngle = 0;
   }
 
   update(dt, timeSec) {
@@ -304,6 +385,8 @@ export class BeetleColony {
 
       if (b.mode === 'sumo') {
         this._updateSumo(b, dt, timeSec);
+      } else if (b.mode === 'tossed') {
+        this._updateTossed(b, dt);
       } else if (b.mode === 'digging') {
         b.digTimer -= dt;
         b.moving = true;
@@ -356,6 +439,28 @@ export class BeetleColony {
     }
   }
 
+  _updateTossed(b, dt) {
+    const hab = this.habitat;
+    b.vy += 420 * dt;
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    b.spinAngle += b.spin * dt;
+    if (b.x < 34) { b.x = 34; b.vx = Math.abs(b.vx) * 0.45; }
+    if (b.x > hab.w - 34) { b.x = hab.w - 34; b.vx = -Math.abs(b.vx) * 0.45; }
+    if (b.y >= hab.groundY - 1) {
+      b.y = hab.groundY - 1;
+      b.vx = 0;
+      b.vy = 0;
+      b.spin = 0;
+      b.spinAngle = 0;
+      b.surfaceAngle = 0;
+      b.mode = 'ground';
+      b.rearTimer = 0.4;
+      b.targetX = Math.max(45, Math.min(hab.w - 45, b.x + (Math.random() - 0.5) * 140));
+      hab.spawnSoilPuff(b.x, hab.groundY);
+    }
+  }
+
   _updateSumo(b, dt, timeSec) {
     const p = b.sumoPartner;
     if (!p || p.sumoPartner !== b) {
@@ -366,18 +471,24 @@ export class BeetleColony {
     if (b.id < p.id) {
       b.sumoTimer -= dt;
       p.sumoTimer = b.sumoTimer;
-      const shake = Math.sin(timeSec * 28) * 1.4;
-      const midX = (b.x + p.x) * 0.5;
-      const desiredGap = (b.species.size + p.species.size) * 26;
-      const dir = p.x >= b.x ? 1 : -1;
-      b.x += ((midX - dir * desiredGap * 0.5 + shake) - b.x) * Math.min(1, dt * 8);
-      p.x += ((midX + dir * desiredGap * 0.5 - shake) - p.x) * Math.min(1, dt * 8);
+      // 真實角力互相推拉（力量＋高蛋白加成＋毛象重甲穩定度）
+      const powDiff = (b.species.power + (b.fightBoost > 0 ? 8 : 0)) - (p.species.power + (p.fightBoost > 0 ? 8 : 0));
+      const sway = Math.sin(timeSec * 5.2 + b.phase) * 12 + powDiff * 0.45;
+      const damp = (b.species.id === 'megasoma' || p.species.id === 'megasoma') ? 0.55 : 1.0;
+      b.sumoPush = Math.max(-42, Math.min(42, (b.sumoPush || 0) + sway * damp * dt));
 
-      if (Math.random() < dt * 3.8) {
+      const shake = Math.sin(timeSec * 30) * 1.6;
+      const midX = Math.max(90, Math.min(this.habitat.w - 90, (b.x + p.x) * 0.5 + b.sumoPush * dt * 2.2));
+      const desiredGap = (b.species.size + p.species.size) * 25;
+      const dir = p.x >= b.x ? 1 : -1;
+      b.x += ((midX - dir * desiredGap * 0.5 + shake) - b.x) * Math.min(1, dt * 9);
+      p.x += ((midX + dir * desiredGap * 0.5 - shake) - p.x) * Math.min(1, dt * 9);
+
+      if (Math.random() < dt * 4.2) {
         this.habitat.spawnClashSparks(midX, (b.y + p.y) * 0.5 - 12, 5);
         this.onClash();
       }
-      if (b.sumoTimer <= 0) {
+      if (b.sumoTimer <= 0 || Math.abs(b.sumoPush) >= 40) {
         this._finishSumo(b, p);
       }
     }
@@ -474,6 +585,10 @@ export class BeetleColony {
       }
 
       b.stateTimer -= dt;
+      // 巨型天牛停在樹幹上偶爾啃木頭掉木屑！
+      if (b.species.group === 'longhorn' && !b.wantBurrow && Math.random() < dt * 0.35) {
+        hab.spawnWoodChips(b.x + b.facing * 16, b.y - 6);
+      }
       if (b.stateTimer <= 0 && !b.wantBurrow) {
         b.stateTimer = 2.2 + Math.random() * 3.8;
         if (b.species.canFly && Math.random() < (hab.torch.on ? 0.65 : 0.4)) {
@@ -592,12 +707,18 @@ export class BeetleColony {
         it.bitesLeft--;
         b.eatCooldown = 2.2;
         this.totalEaten++;
-        if (it.spec.boostFight) {
-          b.fightBoost = 14.0;
-          b.rearTimer = 0.9;
+        const isFavorite = Array.isArray(it.spec.favorites) && it.spec.favorites.includes(b.species.id);
+        if (it.spec.boostFight || b.species.id === 'palawan' || b.species.id === 'sumatra') {
+          b.fightBoost = Math.max(b.fightBoost, it.spec.boostFight ? 14.0 : 5.0);
+          if (it.spec.boostFight) b.rearTimer = 0.9;
         }
-        this.habitat.spawnFloatingIcon(b.x, b.y - 28, it.spec.icon || '🍯', it.spec.core);
-        this.onEat({ species: b.species.name, food: it.spec.shortName });
+        this.habitat.spawnFloatingIcon(
+          b.x,
+          b.y - 28,
+          isFavorite ? '💛' : (it.spec.icon || '🍯'),
+          isFavorite ? '#ffe866' : it.spec.core
+        );
+        this.onEat({ species: b.species.name, food: it.spec.shortName, isFavorite });
         break;
       }
     }

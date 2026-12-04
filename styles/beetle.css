@@ -248,6 +248,32 @@ body {
 }
 .stage-wrap.mode-holo .holo-guide { display: block; }
 
+/* 🪲 甲蟲即時標本資訊卡（懸停或點擊甲蟲顯示體長 mm、狀態與相撲勝場） */
+.beetle-card {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  padding: 9px 13px;
+  border-radius: 13px;
+  background: rgba(6, 18, 11, 0.90);
+  border: 1px solid rgba(255, 216, 107, 0.42);
+  backdrop-filter: blur(8px);
+  color: #f2fff6;
+  font-size: 12px;
+  line-height: 1.45;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  z-index: 12;
+  min-width: 196px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+}
+.beetle-card.show { opacity: 1; transform: translateY(0); }
+.beetle-card .bc-head { display: flex; align-items: center; gap: 6px; font-weight: 800; font-size: 13px; color: var(--accent); }
+.beetle-card .bc-meta { display: flex; align-items: center; gap: 10px; font-family: ui-monospace, monospace; font-size: 11.5px; color: #b8ffda; margin-top: 2px; }
+.beetle-card .bc-status { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
 /* 🪲 12 種甲蟲圖鑑面板 */
 .species-panel {
   position: absolute;
