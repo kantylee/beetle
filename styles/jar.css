@@ -47,6 +47,12 @@ html, body {
   transition: transform 0.1s ease, box-shadow 0.15s ease;
 }
 .knock-btn:active, .knock-btn.pulse { transform: scale(0.92); box-shadow: 0 0 14px rgba(255, 170, 66, 0.55); }
+.sound-btn {
+  border: 1px solid rgba(255, 216, 107, 0.45); background: rgba(12, 28, 18, 0.86);
+  color: #fff6cf; font-size: 13px; font-weight: 700; min-width: 34px; padding: 6px 9px;
+  border-radius: 999px; cursor: pointer; text-align: center; transition: opacity 0.15s ease;
+}
+.sound-btn.muted { opacity: 0.55; }
 .lang-btn { width: 70px; text-align: center; white-space: nowrap; padding: 7px 8px; }
 body.embedded .sensor-btn { display: none; }
 

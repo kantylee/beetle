@@ -3,6 +3,7 @@
 
 import { JAR_CONFIG, JELLY_TYPES } from '../shared/config.js';
 import { initI18n } from '../shared/i18n.js';
+import { JarAudioEngine } from '../shared/jar-audio.js';
 import { BeetleLink } from '../shared/link.js';
 import { MSG_TYPE, getOrCreateRoomCode, sanitizeRoomCode } from '../shared/protocol.js';
 import { JellyJarPhysics } from './jar-physics.js';
@@ -44,6 +45,68 @@ if (!isEmbedded && !roomCode) roomJoinBar.classList.add('visible');
 
 const link = new BeetleLink('jar', { room: roomCode, embedded: isEmbedded });
 const physics = new JellyJarPhysics();
+
+const jarAudio = new JarAudioEngine({
+  enabled: !isEmbedded,
+  defaultThrottleMs: 80,
+  recipes: {
+    knock: {
+      throttleMs: 45,
+      layers: [
+        { type: 'tone', wave: 'sine', freq: 215, freqEnd: 88, duration: 0.12, gain: 0.16, attack: 0.004, jitter: 0.04 },
+        { type: 'noise', filter: 'lowpass', freq: 520, q: 1.1, duration: 0.05, gain: 0.05 },
+      ],
+    },
+    brush: (s) => ({
+      throttleMs: 80,
+      layers: [
+        { type: 'noise', filter: 'bandpass', freq: 1400 + (s.xNorm ?? 0.5) * 900, q: 1.5, duration: 0.055, gain: 0.05 },
+      ],
+    }),
+    torch: (s) => ({
+      throttleMs: 80,
+      layers: [
+        { type: 'tone', wave: 'sine', freq: s.on ? 720 : 420, freqEnd: s.on ? 960 : 300, duration: 0.06, gain: 0.055, attack: 0.004 },
+      ],
+    }),
+    sumo: {
+      throttleMs: 80,
+      layers: [
+        { type: 'tone', wave: 'triangle', freq: 540, freqEnd: 160, duration: 0.08, gain: 0.12, attack: 0.003 },
+        { type: 'tone', wave: 'sine', freq: 660, freqEnd: 880, duration: 0.12, delay: 0.05, gain: 0.08, attack: 0.005 },
+      ],
+    },
+    eatFav: {
+      throttleMs: 80,
+      layers: [
+        { type: 'tone', wave: 'triangle', freq: 587.33, freqEnd: 783.99, duration: 0.09, gain: 0.09, attack: 0.005 },
+        { type: 'tone', wave: 'sine', freq: 880, freqEnd: 1174.66, duration: 0.14, delay: 0.055, gain: 0.09, attack: 0.006 },
+      ],
+    },
+    burrow: {
+      throttleMs: 80,
+      layers: [
+        { type: 'noise', filter: 'lowpass', freq: 920, q: 0.8, duration: 0.14, gain: 0.075 },
+      ],
+    },
+    pupate: {
+      throttleMs: 80,
+      layers: [
+        { type: 'tone', wave: 'sine', freq: 165, freqEnd: 110, duration: 0.22, gain: 0.1, attack: 0.02 },
+        { type: 'tone', wave: 'triangle', freq: 392, freqEnd: 523.25, duration: 0.24, delay: 0.05, gain: 0.055, attack: 0.02 },
+      ],
+    },
+    eclose: {
+      throttleMs: 80,
+      layers: [
+        { type: 'tone', wave: 'triangle', freq: 440, freqEnd: 440, duration: 0.1, delay: 0, gain: 0.085, attack: 0.006 },
+        { type: 'tone', wave: 'triangle', freq: 554.37, freqEnd: 554.37, duration: 0.1, delay: 0.075, gain: 0.085, attack: 0.006 },
+        { type: 'tone', wave: 'sine', freq: 659.25, freqEnd: 880, duration: 0.22, delay: 0.15, gain: 0.095, attack: 0.008 },
+      ],
+    },
+  },
+});
+jarAudio.bindToggleButton(document.getElementById('btn-jar-sound'));
 
 function createFallbackJarScene(container) {
   const cvs = document.createElement('canvas');
@@ -130,6 +193,7 @@ function triggerKnock(strength = 1.0) {
     setTimeout(() => knockBtn.classList.remove('pulse'), 180);
   }
   if (navigator.vibrate) navigator.vibrate([18, 25, 18]);
+  jarAudio.play('knock');
   showFeedback('🪵 敲響樹幹！喚醒甲蟲或助威相撲！');
 }
 if (knockBtn) knockBtn.addEventListener('click', () => triggerKnock(1.0));
@@ -176,6 +240,7 @@ jellyButtons.forEach((btn) => {
     scene.setJellyType(spec);
     physics.setGrainScale(spec.isSap ? 0.85 : 1.15);
     physics.resetFull();
+    jarAudio.play('uiTap');
   });
 });
 
@@ -185,6 +250,7 @@ function setTool(tool) {
   brushOverlay.classList.toggle('active', tool === 'brush');
   torchOverlay.classList.toggle('active', tool === 'torch');
   mistOverlay.classList.toggle('active', tool === 'mist');
+  jarAudio.play('uiTap');
 }
 toolButtons.forEach((btn) => btn.addEventListener('click', () => setTool(btn.dataset.tool)));
 
@@ -203,6 +269,7 @@ function sendBrush(ev, active, force = false) {
   if (force || !active || now - lastBrushSent > 35) {
     lastBrushSent = now;
     link.send(MSG_TYPE.BRUSH, { xNorm, yNorm, active }, 'tank');
+    if (active) jarAudio.play('brush', { xNorm, yNorm });
   }
 }
 brushPad.addEventListener('pointerdown', (ev) => { brushing = true; brushPad.setPointerCapture?.(ev.pointerId); sendBrush(ev, true, true); });
@@ -217,6 +284,7 @@ btnTorchToggle.addEventListener('click', () => {
   btnTorchToggle.classList.toggle('on', torchOn);
   torchDot.classList.toggle('active', torchOn);
   link.send(MSG_TYPE.TORCH, { on: torchOn }, 'tank');
+  jarAudio.play('torch', { on: torchOn });
 });
 
 let draggingTorch = false;
@@ -238,6 +306,7 @@ function sendTorchPos(ev, force = false) {
   if (force || now - lastTorchSent > 40) {
     lastTorchSent = now;
     link.send(MSG_TYPE.TORCH, { on: true, xNorm, yNorm }, 'tank');
+    jarAudio.play('torch', { on: true, xNorm, yNorm });
   }
 }
 torchPad.addEventListener('pointerdown', (ev) => { draggingTorch = true; torchPad.setPointerCapture?.(ev.pointerId); sendTorchPos(ev, true); });
@@ -251,6 +320,7 @@ mistBtn.addEventListener('pointerdown', () => {
   mistBtn.classList.add('pulse');
   setTimeout(() => mistBtn.classList.remove('pulse'), 180);
   if (navigator.vibrate) navigator.vibrate([12, 20, 12]);
+  jarAudio.play('mist');
   showFeedback('💦 保濕噴霧滋潤腐植土！黃金鬼鍬形蟲金光更透亮');
 });
 
@@ -264,25 +334,30 @@ function showFeedback(text) {
 
 link.on(MSG_TYPE.SUMO, (data) => {
   if (navigator.vibrate) navigator.vibrate([20, 30, 20]);
+  jarAudio.play('sumo');
   showFeedback(`⚔️ ${data.winner} 勝出舉足炫耀！`);
 });
 
 link.on(MSG_TYPE.EAT, (data) => {
   if (navigator.vibrate) navigator.vibrate(data.isFavorite ? [14, 22, 14] : 12);
+  jarAudio.play(data.isFavorite ? 'eatFav' : 'eat');
   showFeedback(data.isFavorite ? `💛 ${data.species} 超愛${data.food}！` : `🍯 ${data.species} · ${data.food}`);
 });
 
 link.on(MSG_TYPE.BURROW, (data) => {
+  jarAudio.play('burrow');
   showFeedback(`🕳️ ${data.species}${data.action}`);
 });
 
 link.on(MSG_TYPE.METAMORPHOSIS, (data) => {
   if (data?.stage === 'adult') {
     if (navigator.vibrate) navigator.vibrate([15, 25, 15, 25, 30]);
+    jarAudio.play('eclose');
     const mmText = data.lengthMm ? `（${Number(data.lengthMm).toFixed(1)} mm）` : '';
     showFeedback(`✨ ${data.species} 羽化破土成蟲${mmText}！`);
   } else {
     if (navigator.vibrate) navigator.vibrate([14, 24, 14]);
+    jarAudio.play('pupate');
     showFeedback(`🥚 ${data.species} 開始在土中築蛹室變態！`);
   }
 });
@@ -308,7 +383,14 @@ function loop(now) {
 
   const tiltDeg = currentTool === 'jar' ? tiltInput.update(dt) : 0;
   const poured = physics.step(dt, tiltDeg);
-  if (poured > 0) pendingPourCount += poured;
+  if (poured > 0) {
+    pendingPourCount += poured;
+    jarAudio.play('pour', {
+      tiltDeg,
+      fillRatio: physics.fillRatio,
+      pitchScale: JELLY_TYPES[currentJellyId]?.isSap ? 0.85 : 1.05,
+    });
+  }
 
   if (pendingPourCount > 0 && now - lastSendTime >= JAR_CONFIG.sendIntervalMs) {
     const batch = Math.min(4, pendingPourCount);
