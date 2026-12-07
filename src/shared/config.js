@@ -6,7 +6,21 @@ export const BEETLE_CONFIG = {
   miniWidth: 320,
   miniHeight: 240,
   roofY: 22,
-  substrateHeight: 68, // 深層發酵腐植土高度（支援甲蟲鑽土藏身！）
+  substrateHeight: 90, // 深層發酵腐植土高度（容納甲蟲幼蟲成長、築蛹室與鑽土藏身！）
+};
+
+export const LIFECYCLE_CONFIG = {
+  larvaDurationSec: 120,     // 幼蟲期 2 分鐘後進入變態過程
+  starterStaggerSec: 1.5,    // 開場多隻幼蟲錯峰 1.5 秒接力變態
+  metaDurationSec: 15,       // 變態演出約 15 秒（築蛹室 4s → 化蛹顯角 8s → 破土羽化 3s）
+  cellEndRatio: 4 / 15,
+  pupaEndRatio: 12 / 15,
+  eclosionGlowSec: 4.5,
+  mistCareGain: 0.22,
+  mistCareCooldownSec: 2.5,
+  humidCareRate: 0.004,      // 高濕度環境下每秒自然累積細微保濕照護度
+  jellyCareGain: 0.05,
+  maxVisualBonus: 0.10,      // 保濕照護最高提供 +10% 視覺體型加成
 };
 
 export const GLOW_PALETTE = {

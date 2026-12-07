@@ -276,6 +276,17 @@ link.on(MSG_TYPE.BURROW, (data) => {
   showFeedback(`🕳️ ${data.species}${data.action}`);
 });
 
+link.on(MSG_TYPE.METAMORPHOSIS, (data) => {
+  if (data?.stage === 'adult') {
+    if (navigator.vibrate) navigator.vibrate([15, 25, 15, 25, 30]);
+    const mmText = data.lengthMm ? `（${Number(data.lengthMm).toFixed(1)} mm）` : '';
+    showFeedback(`✨ ${data.species} 羽化破土成蟲${mmText}！`);
+  } else {
+    if (navigator.vibrate) navigator.vibrate([14, 24, 14]);
+    showFeedback(`🥚 ${data.species} 開始在土中築蛹室變態！`);
+  }
+});
+
 link.on('presence', (p) => {
   const tag = p.room ? `房號 ${p.room}` : '甲蟲缸';
   if (p.hasRemotePeer) {

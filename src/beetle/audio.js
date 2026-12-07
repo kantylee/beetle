@@ -7,6 +7,8 @@ export class BeetleAudio {
     this.ctx = null;
     this._lastDrop = 0;
     this._lastHiss = 0;
+    this._lastPupate = 0;
+    this._lastEclose = 0;
   }
 
   toggle() {
@@ -195,5 +197,87 @@ export class BeetleAudio {
     g.connect(this.ctx.destination);
     osc.start(t);
     osc.stop(t + 0.15);
+  }
+
+  // 幼蟲滿 2 分鐘開始築蛹室化蛹的溫潤地底脈動＋微光和弦
+  playPupate() {
+    if (!this.enabled) return;
+    const now = performance.now();
+    if (now - this._lastPupate < 350) return;
+    this._lastPupate = now;
+    this._ensureCtx();
+    if (!this.ctx) return;
+
+    const t = this.ctx.currentTime;
+    const low = this.ctx.createOscillator();
+    const lowG = this.ctx.createGain();
+    low.type = 'sine';
+    low.frequency.setValueAtTime(165, t);
+    low.frequency.exponentialRampToValueAtTime(110, t + 0.24);
+    lowG.gain.setValueAtTime(0.001, t);
+    lowG.gain.linearRampToValueAtTime(0.09, t + 0.04);
+    lowG.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+    low.connect(lowG);
+    lowG.connect(this.ctx.destination);
+    low.start(t);
+    low.stop(t + 0.28);
+
+    const shim = this.ctx.createOscillator();
+    const shimG = this.ctx.createGain();
+    shim.type = 'triangle';
+    shim.frequency.setValueAtTime(392, t + 0.06);
+    shim.frequency.exponentialRampToValueAtTime(523.25, t + 0.34);
+    shimG.gain.setValueAtTime(0.001, t + 0.06);
+    shimG.gain.linearRampToValueAtTime(0.045, t + 0.12);
+    shimG.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+    shim.connect(shimG);
+    shimG.connect(this.ctx.destination);
+    shim.start(t + 0.06);
+    shim.stop(t + 0.38);
+  }
+
+  // 破土羽化慶祝和弦＋輕柔土壤沙沙聲
+  playEclose() {
+    if (!this.enabled) return;
+    const now = performance.now();
+    if (now - this._lastEclose < 350) return;
+    this._lastEclose = now;
+    this._ensureCtx();
+    if (!this.ctx) return;
+
+    const t = this.ctx.currentTime;
+    const notes = [440, 554.37, 659.25];
+    notes.forEach((freq, idx) => {
+      const start = t + idx * 0.085;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = idx === 2 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+      g.gain.setValueAtTime(0.001, start);
+      g.gain.linearRampToValueAtTime(0.075, start + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.001, start + 0.28);
+      osc.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.30);
+    });
+
+    // 輕柔破土沙沙聲
+    const dur = 0.18;
+    const len = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len) * 0.45;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1100;
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.06, t);
+    src.connect(lp);
+    lp.connect(ng);
+    ng.connect(this.ctx.destination);
+    src.start(t);
   }
 }

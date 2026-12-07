@@ -2,7 +2,7 @@
 // 巴拉望巨扁鍬、蘇門答臘巨扁鍬、泰坦天牛、長牙鹿角天牛、長戟大兜蟲、高卡薩斯南洋大兜、
 // 獨角仙、毛象大兜蟲、長頸鹿鋸鍬、黃金鬼鍬形蟲（高濕透亮金光）、彩虹鍬形蟲（虹彩漸變）、大王花金龜（展翅低飛）
 
-import { GLOW_PALETTE } from '../shared/config.js';
+import { GLOW_PALETTE, LIFECYCLE_CONFIG } from '../shared/config.js';
 import { glowCircle, glowDot, glowLine, glowStroke } from './glow-draw.js';
 
 export const BEETLE_SPECIES = [
@@ -144,7 +144,298 @@ export const BEETLE_SPECIES = [
 
 export const BEETLE_SPECIES_MAP = Object.fromEntries(BEETLE_SPECIES.map((s) => [s.id, s]));
 
+export function getLarvaInfo(b) {
+  const duration = b.larvaDuration || LIFECYCLE_CONFIG.larvaDurationSec;
+  const age = Math.max(0, b.larvaAge || 0);
+  const progress = Math.max(0, Math.min(1, age / duration));
+  const remainingSec = Math.max(0, duration - age);
+  const instar = progress < 0.30 ? 1 : (progress < 0.67 ? 2 : 3);
+  const isPrepupa = remainingSec <= 10;
+  const maxWeightG = Math.round(b.species.size * b.species.size * 58);
+  const weightG = Number(
+    (maxWeightG * (0.10 + 0.90 * Math.pow(progress, 1.15)) * (1 + (b.careScore || 0) * 0.14)).toFixed(1)
+  );
+  const baseMm = b.baseLengthMm || b.lengthMm || 80;
+  const careBonusMm = Number(((b.lengthMm || baseMm) - baseMm).toFixed(1));
+  return { progress, remainingSec, instar, isPrepupa, weightG, careBonusMm };
+}
+
+function drawLarva(ctx, b, timeSec) {
+  const sp = b.species;
+  const info = getLarvaInfo(b);
+  const scale = (0.56 + 0.49 * info.progress) * sp.size * (1 + (b.careScore || 0) * 0.08);
+  const wiggle = (b.wiggleTimer || 0) > 0;
+  const wriggleRate = wiggle ? 13 : (info.isPrepupa ? 1.8 : (b.moving ? 4.4 : 2.2));
+  const wriggleAmp = wiggle ? 0.24 : (info.isPrepupa ? 0.06 : 0.12);
+  const wriggle = Math.sin(timeSec * wriggleRate + b.phase) * wriggleAmp;
+
+  ctx.save();
+  ctx.translate(b.x, b.y);
+
+  // 地下發掘土穴背景 + 淡物種色微光
+  const pocketRx = 16 * scale + 5;
+  const pocketRy = 10 * scale + 4;
+  ctx.fillStyle = 'rgba(12, 7, 3, 0.72)';
+  ctx.beginPath();
+  ctx.ellipse(0, 0.5, pocketRx, pocketRy, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.fillStyle = sp.palette.glow;
+  ctx.globalAlpha = info.isPrepupa ? 0.24 + 0.1 * Math.sin(timeSec * 4 + b.phase) : 0.15;
+  ctx.beginPath();
+  ctx.ellipse(0, 0.5, pocketRx * 0.9, pocketRy * 0.85, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  if (info.isPrepupa) {
+    ctx.save();
+    ctx.globalAlpha = 0.42 + 0.28 * Math.sin(timeSec * 5 + b.phase);
+    glowStroke(ctx, '#ffe49e', '#d49a2a', 1.2, 8, () => {
+      ctx.ellipse(0, 0.5, pocketRx, pocketRy, 0, 0, Math.PI * 2);
+    });
+    ctx.restore();
+  }
+
+  ctx.scale((b.facing || 1) * scale, scale);
+
+  const aTail = 0.88 + wriggle;
+  const aHead = Math.PI * 2 - 0.46 - wriggle;
+  const r = 6.9;
+
+  // C 字白胖幼蟲配色：L1-L2 乳白 → L3 飽滿象牙白 → 前蛹期轉金黃！
+  let bodyCore = '#faf6e3';
+  let bodyGlow = '#a89a6e';
+  if (info.isPrepupa) {
+    bodyCore = '#ffe49e';
+    bodyGlow = '#d49a2a';
+  } else if (info.instar === 3) {
+    bodyCore = '#fff8dc';
+    bodyGlow = '#c4ae6e';
+  }
+
+  // 後腹部腐植土食痕暗影
+  ctx.save();
+  ctx.strokeStyle = 'rgba(42, 24, 10, 0.55)';
+  ctx.lineWidth = 4.8;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(0, 0.5, r, aTail, aTail + 1.45, false);
+  ctx.stroke();
+  ctx.restore();
+
+  // C 字捲曲身體主體（發光線稿）
+  glowStroke(ctx, bodyCore, bodyGlow, 5.2, info.isPrepupa ? 11 : 7, () => {
+    ctx.arc(0, 0.5, r, aTail, aHead, false);
+  });
+
+  // 體節褶皺紋＋側緣呼吸氣門點
+  ctx.save();
+  ctx.strokeStyle = info.isPrepupa ? 'rgba(180, 120, 24, 0.55)' : 'rgba(145, 130, 92, 0.55)';
+  ctx.lineWidth = 0.9;
+  for (const frac of [0.18, 0.34, 0.50, 0.66, 0.80]) {
+    const a = aTail + (aHead - aTail) * frac;
+    const x1 = Math.cos(a) * (r - 2.1);
+    const y1 = 0.5 + Math.sin(a) * (r - 2.1);
+    const x2 = Math.cos(a) * (r + 2.1);
+    const y2 = 0.5 + Math.sin(a) * (r + 2.1);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    glowDot(ctx, Math.cos(a) * (r - 0.3), 0.5 + Math.sin(a) * (r - 0.3), 0.7, sp.palette.core, sp.palette.glow, 3);
+  }
+  ctx.restore();
+
+  // 3 對細小胸足（靠近頭胸段向 C 字內側輕微撥動）
+  const legTwitch = Math.sin(timeSec * (b.moving || wiggle ? 14 : 4) + b.phase) * 0.9;
+  for (let i = 0; i < 3; i++) {
+    const a = aHead - 0.25 - i * 0.32;
+    const bx = Math.cos(a) * (r - 1.8);
+    const by = 0.5 + Math.sin(a) * (r - 1.8);
+    const tx = bx - Math.cos(a) * 3.1 + legTwitch * (i % 2 ? 1 : -1);
+    const ty = by - Math.sin(a) * 3.1 + 1.0;
+    glowLine(ctx, bx, by, tx, ty, '#e8be80', '#8c5018', 1.1, 3);
+  }
+
+  // 琥珀褐頭部＋咀嚼小大顎
+  const hx = Math.cos(aHead) * r + 1.6;
+  const hy = 0.5 + Math.sin(aHead) * r - 0.4;
+  glowDot(ctx, hx, hy, 2.7, '#e6964c', '#9c4610', 6);
+  const chew = Math.abs(Math.sin(timeSec * 5 + b.phase)) * 0.9;
+  glowStroke(ctx, '#ffd08a', '#8c3d08', 1.1, 4, () => {
+    ctx.moveTo(hx + 2.0, hy - 0.9);
+    ctx.lineTo(hx + 3.6, hy - 0.2 - chew * 0.4);
+    ctx.moveTo(hx + 2.0, hy + 0.9);
+    ctx.lineTo(hx + 3.6, hy + 0.2 + chew * 0.4);
+  });
+
+  ctx.restore();
+}
+
+function drawPupaHornSilhouette(ctx, sp, subP, timeSec) {
+  const core = sp.palette.horn || sp.palette.core;
+  const glow = sp.palette.glow;
+  ctx.save();
+  ctx.globalAlpha = 0.28 + 0.72 * subP;
+  const grow = 0.45 + 0.55 * subP;
+  if (sp.group === 'rhino') {
+    glowStroke(ctx, core, glow, 1.9, 10, () => {
+      ctx.moveTo(4, -5);
+      ctx.quadraticCurveTo(13 * grow, -12 * grow, 19 * grow, -6 * grow);
+      ctx.moveTo(7, 1);
+      ctx.quadraticCurveTo(14 * grow, 2, 17 * grow, -4 * grow);
+    });
+  } else if (sp.group === 'stag') {
+    const open = 1.6 + Math.sin(timeSec * 2) * 0.3;
+    glowStroke(ctx, core, glow, 1.8, 10, () => {
+      ctx.moveTo(7, -2);
+      ctx.quadraticCurveTo(14 * grow, -6 - open, 19 * grow, -2);
+      ctx.moveTo(7, 2);
+      ctx.quadraticCurveTo(14 * grow, 6 + open, 19 * grow, 2);
+    });
+  } else if (sp.group === 'longhorn') {
+    glowStroke(ctx, core, glow, 1.5, 9, () => {
+      ctx.moveTo(6, -3);
+      ctx.quadraticCurveTo(1, -13 * grow, -12 * grow, -9);
+      ctx.moveTo(7, -1);
+      ctx.lineTo(14 * grow, -3);
+      ctx.moveTo(7, 2);
+      ctx.lineTo(14 * grow, 4);
+    });
+  } else {
+    glowStroke(ctx, core, glow, 1.7, 9, () => {
+      ctx.moveTo(7, -2);
+      ctx.lineTo(12 * grow, -4);
+      ctx.moveTo(7, 1);
+      ctx.lineTo(12 * grow, 3);
+    });
+  }
+  ctx.restore();
+}
+
+function drawMetamorphosis(ctx, b, timeSec, humidity) {
+  const sp = b.species;
+  const dur = b.metaDuration || LIFECYCLE_CONFIG.metaDurationSec;
+  const p = Math.max(0, Math.min(1, (b.metaAge || 0) / dur));
+  const { cellEndRatio, pupaEndRatio } = LIFECYCLE_CONFIG;
+  const chamberY = b.chamberY ?? b.y;
+  const scale = sp.size * (b.sizeBonusScale || 1);
+  const cellRx = 20 * scale + 6;
+  const cellRy = 12 * scale + 4;
+
+  // Phase 1: 築蛹室 (0 ~ 4s)
+  if (p < cellEndRatio) {
+    const subP = p / cellEndRatio;
+    ctx.save();
+    ctx.translate(b.x, chamberY);
+    ctx.fillStyle = `rgba(16, 9, 4, ${0.65 + 0.22 * subP})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, cellRx, cellRy, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.globalAlpha = 0.45 + 0.55 * subP;
+    glowStroke(ctx, '#e2b278', '#7a491d', 2.0, 10, () => {
+      ctx.ellipse(0, 0, cellRx, cellRy, 0, 0, Math.PI * 2);
+    });
+
+    // 內縮黃金前蛹
+    const curlWiggle = Math.sin(timeSec * 3.5 + b.phase) * 0.08;
+    ctx.scale((b.facing || 1) * scale * 0.92, scale * 0.92);
+    glowStroke(ctx, '#ffe49e', '#d49a2a', 4.8, 10, () => {
+      ctx.arc(0, 0.5, 6.2, 0.95 + curlWiggle, Math.PI * 2 - 0.55 - curlWiggle, false);
+    });
+    glowDot(ctx, 5.8, -2.5, 2.3, '#e6964c', '#9c4610', 5);
+    ctx.restore();
+    return;
+  }
+
+  // Phase 2: 化蛹顯角 (4s ~ 12s)
+  if (p < pupaEndRatio) {
+    const subP = (p - cellEndRatio) / (pupaEndRatio - cellEndRatio);
+    ctx.save();
+    ctx.translate(b.x, chamberY);
+
+    ctx.fillStyle = 'rgba(14, 8, 3, 0.86)';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, cellRx, cellRy, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    glowStroke(ctx, '#e2b278', '#7a491d', 2.2, 10, () => {
+      ctx.ellipse(0, 0, cellRx, cellRy, 0, 0, Math.PI * 2);
+    });
+
+    // 蛹室邊緣進度流光環
+    ctx.save();
+    ctx.globalAlpha = 0.72;
+    glowStroke(ctx, sp.palette.core, sp.palette.glow, 1.8, 9, () => {
+      ctx.ellipse(0, 0, cellRx + 2.2, cellRy + 2.2, 0, -Math.PI * 0.5, -Math.PI * 0.5 + subP * Math.PI * 2);
+    });
+    ctx.restore();
+
+    // 琥珀透明甲蟲蛹體 + 逐步浮現的品種專屬巨角/巨顎輪廓！
+    const abdWiggle = Math.sin(timeSec * ((b.wiggleTimer || 0) > 0 ? 12 : 4.2) + b.phase) * 0.08;
+    ctx.scale((b.facing || 1) * scale * 0.9, scale * 0.9);
+    ctx.rotate(abdWiggle);
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(255, 196, 68, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(-2, 0, 12, 6.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    glowStroke(ctx, '#ffd970', '#d48200', 1.9, 10, () => {
+      ctx.ellipse(-3, 0, 10.5, 5.8, -0.05, 0, Math.PI * 2);
+      ctx.moveTo(-7, -4.5); ctx.lineTo(-7, 4.5);
+      ctx.moveTo(-2, -5.2); ctx.lineTo(-2, 5.2);
+      ctx.moveTo(3, -4.5);  ctx.lineTo(3, 4.5);
+    });
+    glowStroke(ctx, '#ffe799', '#d48200', 1.8, 8, () => {
+      ctx.ellipse(6.5, -0.5, 5.0, 4.6, 0.1, 0, Math.PI * 2);
+    });
+
+    drawPupaHornSilhouette(ctx, sp, subP, timeSec);
+    ctx.restore();
+    return;
+  }
+
+  // Phase 3: 破蛹羽化爬出腐植土 (12s ~ 15s)
+  const subE = (p - pupaEndRatio) / (1 - pupaEndRatio);
+  ctx.save();
+  ctx.translate(b.x, chamberY);
+  ctx.globalAlpha = Math.max(0.22, 1 - subE * 0.78);
+  glowStroke(ctx, '#cfa06e', '#7a491d', 1.8, 8, () => {
+    ctx.ellipse(0, 0, cellRx, cellRy, 0, 0.25, Math.PI * 1.15);
+    ctx.moveTo(-cellRx * 0.85, -3);
+    ctx.quadraticCurveTo(-cellRx * 0.3, -cellRy * 1.15, -3, -cellRy * 0.95);
+    ctx.moveTo(cellRx * 0.85, -3);
+    ctx.quadraticCurveTo(cellRx * 0.3, -cellRy * 1.15, 4, -cellRy * 0.85);
+  });
+  ctx.restore();
+
+  // 破土光跡
+  ctx.save();
+  ctx.globalAlpha = 0.35 * (1 - subE * 0.5);
+  glowLine(ctx, b.x, chamberY, b.x, b.y, sp.palette.core, sp.palette.glow, 3.0, 14);
+  ctx.restore();
+
+  drawAdultBeetle(ctx, b, timeSec, humidity, {
+    emergeTilt: -0.45 * (b.facing || 1) * (1 - subE * 0.5),
+    emerging: true,
+  });
+}
+
 export function drawBeetle(ctx, b, timeSec, humidity = 68) {
+  if (b.mode === 'larva') {
+    drawLarva(ctx, b, timeSec);
+    return;
+  }
+  if (b.mode === 'pupa') {
+    drawMetamorphosis(ctx, b, timeSec, humidity);
+    return;
+  }
+
   const sp = b.species;
 
   // 若正在底層腐植土裡鑽土藏身，畫出清晰立體、會呼吸起伏的腐植土小土丘＋微露犄角尖！
@@ -210,7 +501,12 @@ export function drawBeetle(ctx, b, timeSec, humidity = 68) {
     return;
   }
 
-  const scale = sp.size;
+  drawAdultBeetle(ctx, b, timeSec, humidity);
+}
+
+function drawAdultBeetle(ctx, b, timeSec, humidity = 68, opts = {}) {
+  const sp = b.species;
+  const scale = sp.size * (b.sizeBonusScale || 1);
   let core = sp.palette.core;
   let glow = sp.palette.glow;
   let horn = sp.palette.horn || core;
@@ -240,19 +536,37 @@ export function drawBeetle(ctx, b, timeSec, humidity = 68) {
   const isSumo = b.mode === 'sumo';
   const isDigging = b.mode === 'digging';
   const isTossed = b.mode === 'tossed';
+  const isEmerging = Boolean(opts.emerging);
   const digProg = isDigging ? Math.max(0, Math.min(1, 1 - (b.digTimer || 0) / 0.65)) : 0;
   const rearUp = isDigging ? 0.55 : (b.rearTimer > 0 ? -0.32 : (isSumo ? -0.14 : 0));
-  const walkCycle = (b.moving || isDigging || isTossed) ? timeSec * (isDigging || isTossed ? 24 : 14) + b.phase : b.phase;
+  const walkCycle = (b.moving || isDigging || isTossed || isEmerging)
+    ? timeSec * (isDigging || isTossed ? 24 : 14) + b.phase
+    : b.phase;
   const jawOpen = isSumo
     ? 0.24 + Math.abs(Math.sin(timeSec * 16 + b.phase)) * 0.26
     : (b.rearTimer > 0 ? 0.34 : 0.06);
+
+  const emergeGlow = isEmerging ? 0.55 : Math.min(1, (b.eclosionGlow || 0) / 3.0) * 0.45;
+  if (emergeGlow > 0.04) {
+    ctx.save();
+    ctx.globalAlpha = emergeGlow * (0.75 + 0.25 * Math.sin(timeSec * 8 + b.phase));
+    const haloGrad = ctx.createRadialGradient(b.x, b.y - 10 * scale, 4, b.x, b.y - 10 * scale, 34 * scale);
+    haloGrad.addColorStop(0, core);
+    haloGrad.addColorStop(0.45, glow);
+    haloGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = haloGrad;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y - 10 * scale, 34 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 
   ctx.save();
   ctx.translate(b.x, b.y + (isFlying ? Math.sin(timeSec * 22 + b.phase) * 2.5 : 0) + digProg * 14);
   if (isTossed) {
     ctx.rotate(b.spinAngle || 0);
   } else {
-    ctx.rotate((b.surfaceAngle || 0) + (b.facing * rearUp));
+    ctx.rotate((b.surfaceAngle || 0) + (b.facing * rearUp) + (opts.emergeTilt || 0));
   }
   ctx.scale(b.facing * scale * (1 - digProg * 0.2), scale * (1 - digProg * 0.2));
 
@@ -263,9 +577,10 @@ export function drawBeetle(ctx, b, timeSec, humidity = 68) {
     { bx: -1,  dx: -2,  phase: Math.PI },
     { bx: 9,   dx: 15,  phase: 0.5 },
   ];
+  const activeStep = b.moving || isEmerging;
   for (const lg of legs) {
-    const step = b.moving ? Math.sin(walkCycle + lg.phase) * 3.8 : 0;
-    const lift = b.moving ? Math.max(0, -Math.cos(walkCycle + lg.phase)) * 3.0 : 0;
+    const step = activeStep ? Math.sin(walkCycle + lg.phase) * 3.8 : 0;
+    const lift = activeStep ? Math.max(0, -Math.cos(walkCycle + lg.phase)) * 3.0 : 0;
     const frontLift = (lg.bx > 5 && b.rearTimer > 0) ? -9 : 0;
     glowStroke(ctx, legColor, glow, 1.5, 6, () => {
       ctx.moveTo(lg.bx, -8);

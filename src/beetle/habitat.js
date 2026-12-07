@@ -35,7 +35,6 @@ export class BeetleHabitat {
     this.jellyDish = { x: 0, y: 0, rx: 38 };
     this.sapHollow = { x: 0, y: 0 };
     this.soilGrains = [];
-    this.grubs = [];
     this.motes = [];
     this.mistDrops = [];
     this.glassDrops = [];
@@ -159,11 +158,19 @@ export class BeetleHabitat {
       });
     }
 
-    // 2 隻藏在底層腐植土剖面裡緩慢蠕動的可愛白胖甲蟲幼蟲（雞母蟲）
-    this.grubs = [
-      { x: this.w * 0.30, y: gY + 38, dir: 1, phase: 0.4 },
-      { x: this.w * 0.74, y: gY + 44, dir: -1, phase: 2.7 },
-    ];
+    this.soilRoots = [];
+    const nRoots = Math.max(8, Math.round(this.w / 68));
+    for (let i = 0; i < nRoots; i++) {
+      const rx = 28 + (i + 0.3 + Math.random() * 0.4) * ((this.w - 56) / nRoots);
+      const ry = gY + 12 + Math.random() * (BEETLE_CONFIG.substrateHeight - 36);
+      this.soilRoots.push({
+        x: rx,
+        y: ry,
+        dx: (Math.random() - 0.5) * 26,
+        dy: 8 + Math.random() * 14,
+        cx: (Math.random() - 0.5) * 14,
+      });
+    }
 
     this.motes = [];
     const nMotes = Math.max(20, Math.round(this.w / 30));
@@ -282,6 +289,26 @@ export class BeetleHabitat {
     }
   }
 
+  spawnMetamorphosisSparks(x, y, core = '#ffe49e', glow = '#d49a2a', count = 14) {
+    for (let i = 0; i < count; i++) {
+      const a = -Math.PI * 0.15 - Math.random() * Math.PI * 0.7;
+      const spd = 24 + Math.random() * 68;
+      const life = 0.65 + Math.random() * 0.4;
+      this.sparks.push({
+        x: x + (Math.random() - 0.5) * 18,
+        y: y + (Math.random() - 0.5) * 8,
+        vx: Math.cos(a) * spd + (Math.random() - 0.5) * 26,
+        vy: Math.sin(a) * spd - 12,
+        r: 1.4 + Math.random() * 1.9,
+        life,
+        maxLife: life,
+        buoyant: true,
+        core,
+        glow,
+      });
+    }
+  }
+
   spawnFloatingIcon(x, y, glyph, color) {
     if (this.floatingIcons.length > 32) this.floatingIcons.shift();
     this.floatingIcons.push({
@@ -349,17 +376,11 @@ export class BeetleHabitat {
       if (d.life <= 0 || d.y > this.h - 12) this.glassDrops.splice(i, 1);
     }
 
-    for (const g of this.grubs) {
-      g.x += g.dir * 3.5 * dt;
-      if (g.x < 48) g.dir = 1;
-      if (g.x > this.w - 48) g.dir = -1;
-    }
-
     for (let i = this.sparks.length - 1; i >= 0; i--) {
       const sp = this.sparks[i];
       sp.x += sp.vx * dt;
       sp.y += sp.vy * dt;
-      sp.vy += 190 * dt;
+      sp.vy += (sp.buoyant ? -16 : 190) * dt;
       sp.life -= dt;
       if (sp.life <= 0) this.sparks.splice(i, 1);
     }
@@ -559,22 +580,15 @@ export class BeetleHabitat {
       ctx.restore();
     }
 
-    // 地下剖面透視：淡淡地下土穴與 C 字捲曲蠕動的白胖甲蟲幼蟲（雞母蟲）
-    for (const g of this.grubs) {
-      const wriggle = Math.sin(timeSec * 2.4 + g.phase) * 0.15;
+    for (const rt of this.soilRoots || []) {
       ctx.save();
-      ctx.translate(g.x, g.y);
-      ctx.scale(g.dir, 1);
-      ctx.fillStyle = 'rgba(18, 10, 4, 0.55)';
+      ctx.globalAlpha = 0.24;
+      ctx.strokeStyle = '#6e4722';
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.ellipse(0, 0, 18, 10, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 0.72;
-      glowStroke(ctx, '#f7f2dc', '#a89a6e', 4.6, 5, () => {
-        ctx.arc(0, 1, 6.2, 0.4 + wriggle, Math.PI * 1.48 - wriggle);
-      });
-      // 小橘褐頭部
-      glowDot(ctx, 5.2, -3.2, 2.0, '#d98c4a', '#7a3b0c', 4);
+      ctx.moveTo(rt.x, rt.y);
+      ctx.quadraticCurveTo(rt.x + rt.cx, rt.y + rt.dy * 0.55, rt.x + rt.dx, rt.y + rt.dy);
+      ctx.stroke();
       ctx.restore();
     }
 
@@ -677,12 +691,12 @@ export class BeetleHabitat {
       ctx.restore();
     }
 
-    // 甲蟲相撲火花
+    // 甲蟲相撲火花／變態流光粒子
     for (const sp of this.sparks) {
       const alpha = Math.max(0, sp.life / sp.maxLife);
       ctx.save();
       ctx.globalAlpha = alpha;
-      glowDot(ctx, sp.x, sp.y, sp.r, GLOW_PALETTE.sparkCore, GLOW_PALETTE.sparkGlow, 10);
+      glowDot(ctx, sp.x, sp.y, sp.r, sp.core || GLOW_PALETTE.sparkCore, sp.glow || GLOW_PALETTE.sparkGlow, 10);
       ctx.restore();
     }
 

@@ -7,8 +7,9 @@ export const MSG_TYPE = {
   MIST: 'mist',       // 腐植土保濕噴霧 ({ xNorm, strength })
   KNOCK: 'knock',     // 敲擊樹幹／搖手機：震醒鑽土甲蟲或號召／助威相撲 ({ strength })
   SUMO: 'sumo',       // 缸內回饋：觸發甲蟲相撲對決 ({ a, b, winner })
-  EAT: 'eat',         // 缸內回饋：甲蟲舔食果凍／樹液 ({ species, food })
-  BURROW: 'burrow',   // 缸內回饋：甲蟲鑽土或破土而出 ({ species, action })
+  EAT: 'eat',                     // 缸內回饋：甲蟲舔食果凍／樹液 ({ species, food })
+  BURROW: 'burrow',               // 缸內回饋：甲蟲鑽土或破土而出 ({ species, action })
+  METAMORPHOSIS: 'metamorphosis', // 缸內回饋：幼蟲化蛹與羽化破土成蟲 ({ stage, species, lengthMm })
 };
 
 const ROOM_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';

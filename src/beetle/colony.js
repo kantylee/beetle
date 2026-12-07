@@ -4,7 +4,8 @@
 // - 強烈手電筒趨光反應：🔦 開啟手電筒時，地面與樹幹甲蟲即時朝光斑靠攏、土裡甲蟲被光喚醒、大王花金龜飛向光圈！
 // - ⚔️ 甲蟲友好相撲 ＋ 🪥 逗蟲毛刷撥弄反應
 
-import { BEETLE_SPECIES, BEETLE_SPECIES_MAP, drawBeetle } from './species.js';
+import { BEETLE_CONFIG, LIFECYCLE_CONFIG } from '../shared/config.js';
+import { BEETLE_SPECIES, BEETLE_SPECIES_MAP, drawBeetle, getLarvaInfo } from './species.js';
 
 export class BeetleColony {
   constructor(habitat, jellySystem, callbacks = {}) {
@@ -16,52 +17,100 @@ export class BeetleColony {
     this.onHiss = callbacks.onHiss || (() => {});
     this.onBuzz = callbacks.onBuzz || (() => {});
     this.onClash = callbacks.onClash || (() => {});
+    this.onPupate = callbacks.onPupate || (() => {});
+    this.onMetamorphosis = callbacks.onMetamorphosis || (() => {});
 
     this.beetles = [];
     this.totalEaten = 0;
     this.sumoCount = 0;
     this.maxBeetles = 10;
 
-    // 首發霸氣陣容：巴拉望巨扁、蘇門答臘巨扁、泰坦天牛、長牙鹿角天牛＋長戟、黃金鬼、大王花金龜！
+    // 首發陣容全數從地下幼蟲階段開始培育，滿 2 分鐘陸續變態羽化成巨甲蟲！
     const starters = ['palawan', 'sumatra', 'titan', 'macrodontia', 'hercules', 'allotopus', 'goliath'];
-    for (const id of starters) {
-      this._spawnById(id, true);
-    }
+    starters.forEach((id, i) => {
+      this._spawnById(id, true, {
+        slotIndex: i,
+        slotTotal: starters.length,
+        staggerSec: i * LIFECYCLE_CONFIG.starterStaggerSec,
+        depthRatio: 0.30 + (i % 3) * 0.20 + Math.random() * 0.08,
+      });
+    });
   }
 
-  _spawnById(speciesId, initial = false) {
+  _depthToY(depthRatio) {
+    const clamped = Math.max(0.18, Math.min(0.84, depthRatio));
+    return this.habitat.groundY + 14 + clamped * (BEETLE_CONFIG.substrateHeight - 28);
+  }
+
+  _computeProjectedLengthMm(b) {
+    const [mmMin, mmMax] = b.species.mmRange || [80, 100];
+    const maxBonus = (mmMax - mmMin) * 0.55 + 4;
+    return Number((b.baseLengthMm + b.careScore * maxBonus).toFixed(1));
+  }
+
+  _spawnById(speciesId, initial = false, opts = {}) {
     const sp = BEETLE_SPECIES_MAP[speciesId] || BEETLE_SPECIES[0];
-    const onLog = Math.random() < 0.62;
-    const logIdx = onLog ? Math.floor(Math.random() * this.habitat.logs.length) : -1;
-    const logU = 0.16 + Math.random() * 0.68;
-    const pt = onLog
-      ? this.habitat.getLogPoint(logIdx, logU)
-      : { x: 50 + Math.random() * (this.habitat.w - 100), y: this.habitat.groundY - 1, angle: 0 };
+    const hab = this.habitat;
+    const minX = 58;
+    const maxX = Math.max(120, hab.w - 58);
+    let spawnX;
+    if (opts.slotIndex !== undefined && opts.slotTotal > 0) {
+      const span = maxX - minX;
+      const baseX = minX + ((opts.slotIndex + 0.5) / opts.slotTotal) * span;
+      spawnX = Math.max(minX, Math.min(maxX, baseX + (Math.random() - 0.5) * 36));
+    } else {
+      spawnX = minX + Math.random() * (maxX - minX);
+    }
+    const depthRatio = opts.depthRatio ?? (0.28 + Math.random() * 0.48);
+    const spawnY = this._depthToY(depthRatio);
 
     const [mmMin, mmMax] = sp.mmRange || [80, 100];
-    const lengthMm = Number((mmMin + Math.random() * (mmMax - mmMin)).toFixed(1));
+    const baseLengthMm = Number((mmMin + Math.random() * (mmMax - mmMin) * 0.65).toFixed(1));
 
     const b = {
       id: `${speciesId}-${Math.random().toString(36).slice(2, 7)}`,
       species: sp,
-      lengthMm,
-      x: initial ? pt.x : this.habitat.w * (0.2 + Math.random() * 0.6),
-      y: initial ? pt.y : this.habitat.groundY - 2,
+      baseLengthMm,
+      lengthMm: baseLengthMm,
+      x: spawnX,
+      y: spawnY,
       vx: 0,
       vy: 0,
       facing: Math.random() < 0.5 ? 1 : -1,
-      surfaceAngle: pt.angle || 0,
+      surfaceAngle: 0,
       phase: Math.random() * Math.PI * 2,
 
-      // 'log' | 'ground' | 'sumo' | 'digging' | 'burrow' | 'fly' | 'tossed'
-      mode: initial ? (onLog ? 'log' : 'ground') : 'ground',
-      logIdx,
-      logU,
-      targetLogU: logU,
-      targetX: pt.x,
+      // 'larva' | 'pupa' | 'log' | 'ground' | 'sumo' | 'digging' | 'burrow' | 'fly' | 'tossed'
+      mode: 'larva',
+      logIdx: -1,
+      logU: 0.5,
+      targetLogU: 0.5,
+      targetX: spawnX,
       moving: false,
       wantBurrow: false,
       digTimer: 0,
+
+      // 幼蟲期與變態期生命週期狀態
+      larvaAge: 0,
+      larvaDuration: LIFECYCLE_CONFIG.larvaDurationSec + (opts.staggerSec || 0),
+      metaAge: 0,
+      metaDuration: LIFECYCLE_CONFIG.metaDurationSec,
+      pupaPhase: null,
+      chamberY: spawnY,
+      depthRatio,
+      larvaTargetX: spawnX,
+      larvaTargetDepth: depthRatio,
+      larvaMoveTimer: 1.5 + Math.random() * 2.5,
+      careScore: 0,
+      careMistCooldown: 0,
+      isRecordGiant: false,
+      sizeBonusScale: 1,
+      powerBonus: 0,
+      eclosionGlow: 0,
+      wiggleTimer: 0,
+      _sizeFinalized: false,
+      _pupaShedDone: false,
+      _emergeBurstDone: false,
 
       flyTarget: null,
       spin: 0,
@@ -91,7 +140,7 @@ export class BeetleColony {
     if (this.beetles.length >= this.maxBeetles) {
       return { ok: false, reason: `甲蟲缸已達上限（最多 ${this.maxBeetles} 隻）` };
     }
-    const b = this._spawnById(speciesId, false);
+    const b = this._spawnById(speciesId, false, { staggerSec: 0 });
     return { ok: true, beetle: b };
   }
 
@@ -119,10 +168,48 @@ export class BeetleColony {
   }
 
   applyPreset(speciesIds) {
+    const list = speciesIds.slice(0, this.maxBeetles);
     this.beetles = [];
-    for (const id of speciesIds.slice(0, this.maxBeetles)) {
-      this._spawnById(id, true);
+    list.forEach((id, i) => {
+      this._spawnById(id, true, {
+        slotIndex: i,
+        slotTotal: list.length,
+        staggerSec: i * LIFECYCLE_CONFIG.starterStaggerSec,
+        depthRatio: 0.30 + (i % 3) * 0.20 + Math.random() * 0.08,
+      });
+    });
+  }
+
+  // 💦 保濕噴霧滋潤腐植土，給成長中的幼蟲營養與羽化體型加成！
+  onMist(xNorm = 0.5, strength = 1.0) {
+    let nourished = 0;
+    for (const b of this.beetles) {
+      if (b.mode !== 'larva') continue;
+      if (b.careMistCooldown <= 0) {
+        b.careScore = Math.min(1, b.careScore + LIFECYCLE_CONFIG.mistCareGain * strength);
+        b.careMistCooldown = LIFECYCLE_CONFIG.mistCareCooldownSec;
+        b.lengthMm = this._computeProjectedLengthMm(b);
+        b.wiggleTimer = 0.9;
+        this.habitat.spawnFloatingIcon(b.x, b.y - 12, '💧', '#8ef5ff');
+        nourished++;
+      }
     }
+    return nourished;
+  }
+
+  // 🪵 敲木震動讓地底幼蟲微微蠕動回應
+  onKnockHumus() {
+    let nudged = 0;
+    for (const b of this.beetles) {
+      if (b.mode === 'larva' || b.mode === 'pupa') {
+        b.wiggleTimer = 1.0;
+        if (b.mode === 'larva') {
+          this.habitat.spawnSoilPuff(b.x, this.habitat.groundY);
+        }
+        nudged++;
+      }
+    }
+    return nudged;
   }
 
   // ☀️/🌙 日夜切換時的即時鮮明反應！
@@ -130,6 +217,7 @@ export class BeetleColony {
     if (isDay) {
       // 白天：大王花金龜與彩虹鍬愛曬太陽繼續活動，其餘夜行兜鍬天牛主動下樹鑽進腐植土躲光睡覺！
       for (const b of this.beetles) {
+        if (b.mode === 'larva' || b.mode === 'pupa') continue;
         const diurnal = b.species.id === 'goliath' || b.species.id === 'rainbow';
         if (diurnal) {
           b.wantBurrow = false;
@@ -157,6 +245,7 @@ export class BeetleColony {
     } else {
       // 深夜：全體鑽土中的夜行巨甲蟲立刻集體破土而出、元氣滿滿巡邏上樹！
       for (const b of this.beetles) {
+        if (b.mode === 'larva' || b.mode === 'pupa') continue;
         b.wantBurrow = false;
       }
       this.wakeBurrowed(this.beetles.length, '🌙');
@@ -195,6 +284,7 @@ export class BeetleColony {
     this.wakeBurrowed(3, '🔦');
     // 若有大王花金龜，被強光吸引立刻展翅飛向光束！
     for (const b of this.beetles) {
+      if (b.mode === 'larva' || b.mode === 'pupa') continue;
       if (b.species.canFly && b.mode !== 'fly' && Math.random() < 0.6) {
         this._launchGoliathFlight(b);
       }
@@ -210,10 +300,25 @@ export class BeetleColony {
     let bestD = 44;
     for (const b of this.beetles) {
       if (b.mode === 'fly') continue;
-      const d = Math.hypot(b.x - x, (b.y - 10) - y);
+      const cy = (b.mode === 'larva' || b.mode === 'pupa') ? b.y : b.y - 10;
+      const d = Math.hypot(b.x - x, cy - y);
       if (d < bestD) { bestD = d; hit = b; }
     }
     if (!hit) return false;
+
+    if (hit.mode === 'larva') {
+      hit.wiggleTimer = 1.0;
+      const pushDir = hit.x >= x ? 1 : -1;
+      hit.larvaTargetX = Math.max(48, Math.min(this.habitat.w - 48, hit.x + pushDir * 24));
+      this.habitat.spawnSoilPuff(hit.x, this.habitat.groundY);
+      return true;
+    }
+
+    if (hit.mode === 'pupa') {
+      hit.wiggleTimer = 0.6;
+      this.habitat.spawnMetamorphosisSparks(hit.x, hit.chamberY ?? hit.y, '#ffe49e', '#d49a2a', 2);
+      return true;
+    }
 
     if (hit.mode === 'burrow') {
       hit.mode = 'ground';
@@ -285,7 +390,9 @@ export class BeetleColony {
     let best = null;
     let bestD = maxDist;
     for (const b of this.beetles) {
-      const cy = b.mode === 'burrow' ? b.y - 4 : b.y - 12;
+      const cy = (b.mode === 'larva' || b.mode === 'pupa')
+        ? b.y
+        : (b.mode === 'burrow' ? b.y - 4 : b.y - 12);
       const d = Math.hypot(b.x - x, cy - y);
       if (d < bestD) { bestD = d; best = b; }
     }
@@ -293,11 +400,24 @@ export class BeetleColony {
   }
 
   getBeetleStatus(b) {
+    if (b.mode === 'larva') {
+      const info = getLarvaInfo(b);
+      if (info.isPrepupa) return '前蛹準備築蛹室中';
+      if (info.instar === 3) return '三齡巨幼蟲腐植土大口進食中';
+      if (info.instar === 2) return '二齡幼蟲穩健成長中';
+      return '初齡幼蟲土中萌芽中';
+    }
+    if (b.mode === 'pupa') {
+      if (b.pupaPhase === 'cell') return '正在壓實構築橢圓蛹室';
+      if (b.pupaPhase === 'pupa') return '蛹室羽化變態中（漸顯巨角）';
+      return '破蛹掀開土層羽化而出！';
+    }
     if (b.mode === 'sumo') return '樹幹相撲角力中';
     if (b.mode === 'burrow') return '腐植土熟睡中';
     if (b.mode === 'digging') return '低頭刨土藏身中';
     if (b.mode === 'fly') return '展翅嗡嗡低飛中';
     if (b.mode === 'tossed') return '被撬飛翻滾中！';
+    if ((b.eclosionGlow || 0) > 0.5) return '剛羽化破土！甲殼閃耀固化中';
     if (b.eatCooldown > 0.4) return '大口舔食果凍中';
     if (this.habitat.torch.on) return '被手電筒吸引聚集';
     return b.mode === 'log' ? '樹幹霸氣巡邏中' : '腐植土表層探索中';
@@ -306,7 +426,9 @@ export class BeetleColony {
   // 一鍵號召「樹幹相撲賽」
   triggerSumoShowdown() {
     this.wakeBurrowed(2, '⚔️');
-    const candidates = this.beetles.filter((b) => b.mode !== 'sumo' && b.mode !== 'fly' && b.mode !== 'tossed' && b.species.id !== 'goliath');
+    const candidates = this.beetles.filter(
+      (b) => b.mode !== 'larva' && b.mode !== 'pupa' && b.mode !== 'sumo' && b.mode !== 'fly' && b.mode !== 'tossed' && b.species.id !== 'goliath'
+    );
     if (candidates.length < 2) return false;
     const a = candidates[0];
     const b = candidates[1];
@@ -343,8 +465,8 @@ export class BeetleColony {
 
   _finishSumo(a, b) {
     const pushBias = (a.sumoPush || 0) * 0.8;
-    const scoreA = a.species.power + Math.random() * 18 + (a.fightBoost > 0 ? 10 : 0) + pushBias;
-    const scoreB = b.species.power + Math.random() * 18 + (b.fightBoost > 0 ? 10 : 0) - pushBias;
+    const scoreA = a.species.power + (a.powerBonus || 0) + Math.random() * 18 + (a.fightBoost > 0 ? 10 : 0) + pushBias;
+    const scoreB = b.species.power + (b.powerBonus || 0) + Math.random() * 18 + (b.fightBoost > 0 ? 10 : 0) - pushBias;
     const winner = scoreA >= scoreB ? a : b;
     const loser = winner === a ? b : a;
 
@@ -381,9 +503,14 @@ export class BeetleColony {
       if (b.burrowCooldown > 0) b.burrowCooldown = Math.max(0, b.burrowCooldown - dt);
       if (b.eatCooldown > 0) b.eatCooldown = Math.max(0, b.eatCooldown - dt);
       if (b.fightBoost > 0) b.fightBoost = Math.max(0, b.fightBoost - dt);
+      if (b.eclosionGlow > 0) b.eclosionGlow = Math.max(0, b.eclosionGlow - dt);
       b.moving = false;
 
-      if (b.mode === 'sumo') {
+      if (b.mode === 'larva') {
+        this._updateLarva(b, dt);
+      } else if (b.mode === 'pupa') {
+        this._updatePupa(b, dt);
+      } else if (b.mode === 'sumo') {
         this._updateSumo(b, dt, timeSec);
       } else if (b.mode === 'tossed') {
         this._updateTossed(b, dt);
@@ -439,6 +566,162 @@ export class BeetleColony {
     }
   }
 
+  _updateLarva(b, dt) {
+    const hab = this.habitat;
+    if (b.wiggleTimer > 0) b.wiggleTimer = Math.max(0, b.wiggleTimer - dt);
+    if (b.careMistCooldown > 0) b.careMistCooldown = Math.max(0, b.careMistCooldown - dt);
+
+    b.larvaAge += dt;
+
+    if (hab.humidity >= 76 && b.careScore < 1) {
+      b.careScore = Math.min(1, b.careScore + LIFECYCLE_CONFIG.humidCareRate * dt);
+      b.lengthMm = this._computeProjectedLengthMm(b);
+    }
+
+    for (const it of this.jellies.items) {
+      if (!it.settled || it.onLogIdx !== -1) continue;
+      if (Math.abs(it.x - b.x) < 44) {
+        if (!it._fedLarvae) it._fedLarvae = new Set();
+        if (!it._fedLarvae.has(b.id)) {
+          it._fedLarvae.add(b.id);
+          b.careScore = Math.min(1, b.careScore + LIFECYCLE_CONFIG.jellyCareGain);
+          b.lengthMm = this._computeProjectedLengthMm(b);
+          b.wiggleTimer = Math.max(b.wiggleTimer, 0.55);
+          hab.spawnFloatingIcon(b.x, b.y - 14, '✨', it.spec.core);
+        }
+      }
+    }
+
+    b.x = Math.max(44, Math.min(hab.w - 44, b.x));
+    for (const other of this.beetles) {
+      if (other === b || (other.mode !== 'larva' && other.mode !== 'pupa')) continue;
+      const sepX = b.x - other.x;
+      if (Math.abs(sepX) < 34 && Math.abs((b.depthRatio || 0.5) - (other.depthRatio || 0.5)) < 0.25) {
+        const push = sepX >= 0 ? 1 : -1;
+        b.x = Math.max(44, Math.min(hab.w - 44, b.x + push * 14 * dt));
+      }
+    }
+
+    if (hab.torch.on && Math.abs(b.x - hab.torch.x) < 110 && hab.torch.y > hab.groundY - 60) {
+      b.larvaTargetDepth = Math.min(0.82, Math.max(b.larvaTargetDepth, 0.72));
+      const away = b.x >= hab.torch.x ? 1 : -1;
+      b.larvaTargetX = Math.max(48, Math.min(hab.w - 48, b.x + away * 55));
+    }
+
+    const dx = b.larvaTargetX - b.x;
+    const dd = b.larvaTargetDepth - b.depthRatio;
+    if (Math.abs(dx) > 4 || Math.abs(dd) > 0.02) {
+      const spd = 6.5;
+      if (Math.abs(dx) > 4) {
+        const dir = dx > 0 ? 1 : -1;
+        b.x = Math.max(44, Math.min(hab.w - 44, b.x + dir * spd * dt));
+        b.facing = dir;
+      }
+      if (Math.abs(dd) > 0.02) {
+        b.depthRatio += Math.sign(dd) * Math.min(Math.abs(dd), 0.14 * dt);
+      }
+      b.moving = true;
+    } else {
+      b.larvaMoveTimer -= dt;
+      if (b.larvaMoveTimer <= 0) {
+        b.larvaMoveTimer = 2.4 + Math.random() * 3.5;
+        b.larvaTargetX = Math.max(48, Math.min(hab.w - 48, b.x + (Math.random() - 0.5) * 90));
+        b.larvaTargetDepth = 0.24 + Math.random() * 0.54;
+      }
+    }
+
+    b.y = this._depthToY(b.depthRatio);
+
+    const remaining = b.larvaDuration - b.larvaAge;
+    if (remaining <= 10 && remaining > 0 && Math.random() < dt * 1.4) {
+      hab.spawnMetamorphosisSparks(b.x, b.y, '#ffe49e', '#d49a2a', 1);
+    }
+
+    if (b.larvaAge >= b.larvaDuration) {
+      b.mode = 'pupa';
+      b.metaAge = 0;
+      b.pupaPhase = 'cell';
+      b.chamberY = b.y;
+      b.moving = false;
+      b._emergeBurstDone = false;
+      b._pupaShedDone = false;
+      hab.spawnSoilPuff(b.x, hab.groundY);
+      hab.spawnFloatingIcon(b.x, b.y - 16, '🥚', '#ffe49e');
+      this.onPupate({ species: b.species.name, speciesId: b.species.id });
+    }
+  }
+
+  _updatePupa(b, dt) {
+    const hab = this.habitat;
+    if (b.wiggleTimer > 0) b.wiggleTimer = Math.max(0, b.wiggleTimer - dt);
+    b.metaAge += dt;
+    b.x = Math.max(44, Math.min(hab.w - 44, b.x));
+    b.chamberY = this._depthToY(b.depthRatio);
+
+    const p = Math.min(1, b.metaAge / b.metaDuration);
+    if (p < LIFECYCLE_CONFIG.cellEndRatio) {
+      b.pupaPhase = 'cell';
+      b.y = b.chamberY;
+      if (Math.random() < dt * 2.2) {
+        hab.spawnSoilPuff(b.x, hab.groundY);
+      }
+    } else if (p < LIFECYCLE_CONFIG.pupaEndRatio) {
+      b.pupaPhase = 'pupa';
+      b.y = b.chamberY;
+      if (!b._pupaShedDone) {
+        b._pupaShedDone = true;
+        hab.spawnMetamorphosisSparks(b.x, b.chamberY, '#ffe49e', '#d49a2a', 8);
+      }
+      if (Math.random() < dt * 1.8) {
+        hab.spawnMetamorphosisSparks(b.x, b.chamberY, b.species.palette.core, b.species.palette.glow, 1);
+      }
+    } else {
+      b.pupaPhase = 'emerging';
+      if (!b._emergeBurstDone) {
+        b._emergeBurstDone = true;
+        if (!b._sizeFinalized) {
+          b._sizeFinalized = true;
+          b.lengthMm = this._computeProjectedLengthMm(b);
+          const [, mmMax] = b.species.mmRange || [80, 100];
+          b.isRecordGiant = b.lengthMm >= mmMax;
+          b.sizeBonusScale = 1 + b.careScore * LIFECYCLE_CONFIG.maxVisualBonus;
+          b.powerBonus = Math.round(b.careScore * 6);
+        }
+        hab.spawnMetamorphosisSparks(b.x, b.chamberY, b.species.palette.core, b.species.palette.glow, 12);
+        hab.spawnSoilPuff(b.x, hab.groundY);
+      }
+      const subE = Math.min(1, (p - LIFECYCLE_CONFIG.pupaEndRatio) / (1 - LIFECYCLE_CONFIG.pupaEndRatio));
+      const ease = 1 - Math.pow(1 - subE, 2);
+      b.y = b.chamberY + (hab.groundY - 1 - b.chamberY) * ease;
+      if (Math.random() < dt * 8) {
+        hab.spawnSoilPuff(b.x, hab.groundY);
+      }
+    }
+
+    if (b.metaAge >= b.metaDuration) {
+      b.mode = 'ground';
+      b.pupaPhase = null;
+      b.y = hab.groundY - 1;
+      b.surfaceAngle = 0;
+      b.rearTimer = 1.6;
+      b.eclosionGlow = LIFECYCLE_CONFIG.eclosionGlowSec;
+      b.burrowCooldown = 18 + Math.random() * 10;
+      b.sumoCooldown = 5 + Math.random() * 4;
+      b.stateTimer = 2 + Math.random() * 3;
+      b.targetX = Math.max(48, Math.min(hab.w - 48, b.x + b.facing * (45 + Math.random() * 65)));
+      hab.spawnSoilPuff(b.x, hab.groundY);
+      hab.spawnMetamorphosisSparks(b.x, b.y - 10, b.species.palette.core, b.species.palette.glow, 18);
+      hab.spawnFloatingIcon(b.x, b.y - 28, '✨', b.species.palette.core);
+      this.onMetamorphosis({
+        species: b.species.name,
+        speciesId: b.species.id,
+        lengthMm: b.lengthMm,
+        isRecordGiant: b.isRecordGiant,
+        careBonusMm: Number((b.lengthMm - b.baseLengthMm).toFixed(1)),
+      });
+    }
+  }
+
   _updateTossed(b, dt) {
     const hab = this.habitat;
     b.vy += 420 * dt;
@@ -472,7 +755,8 @@ export class BeetleColony {
       b.sumoTimer -= dt;
       p.sumoTimer = b.sumoTimer;
       // 真實角力互相推拉（力量＋高蛋白加成＋毛象重甲穩定度）
-      const powDiff = (b.species.power + (b.fightBoost > 0 ? 8 : 0)) - (p.species.power + (p.fightBoost > 0 ? 8 : 0));
+      const powDiff = (b.species.power + (b.powerBonus || 0) + (b.fightBoost > 0 ? 8 : 0))
+        - (p.species.power + (p.powerBonus || 0) + (p.fightBoost > 0 ? 8 : 0));
       const sway = Math.sin(timeSec * 5.2 + b.phase) * 12 + powDiff * 0.45;
       const damp = (b.species.id === 'megasoma' || p.species.id === 'megasoma') ? 0.55 : 1.0;
       b.sumoPush = Math.max(-42, Math.min(42, (b.sumoPush || 0) + sway * damp * dt));
@@ -741,10 +1025,30 @@ export class BeetleColony {
   }
 
   getStats() {
+    const larvae = this.beetles.filter((b) => b.mode === 'larva').length;
+    const pupae = this.beetles.filter((b) => b.mode === 'pupa').length;
     const burrowed = this.beetles.filter((b) => b.mode === 'burrow').length;
+    const adults = this.beetles.length - larvae - pupae;
+    let nextMetaSec = null;
+    if (pupae > 0) {
+      nextMetaSec = 0;
+    } else if (larvae > 0) {
+      let minRem = Infinity;
+      for (const b of this.beetles) {
+        if (b.mode === 'larva') {
+          const rem = Math.max(0, (b.larvaDuration || LIFECYCLE_CONFIG.larvaDurationSec) - (b.larvaAge || 0));
+          if (rem < minRem) minRem = rem;
+        }
+      }
+      nextMetaSec = minRem < Infinity ? minRem : null;
+    }
     return {
       beetles: this.beetles.length,
+      adults,
+      larvae,
+      pupae,
       burrowed,
+      nextMetaSec,
       jellyCount: this.jellies.items.length,
       totalEaten: this.totalEaten,
       sumoCount: this.sumoCount,
@@ -756,10 +1060,17 @@ export class BeetleColony {
   draw(ctx, timeSec) {
     const hum = this.habitat.humidity;
     for (const b of this.beetles) {
+      if (b.mode === 'larva' || (b.mode === 'pupa' && b.pupaPhase !== 'emerging')) {
+        drawBeetle(ctx, b, timeSec, hum);
+      }
+    }
+    for (const b of this.beetles) {
       if (b.mode === 'burrow') drawBeetle(ctx, b, timeSec, hum);
     }
     for (const b of this.beetles) {
-      if (b.mode !== 'burrow' && b.mode !== 'fly') drawBeetle(ctx, b, timeSec, hum);
+      if (b.mode !== 'larva' && !(b.mode === 'pupa' && b.pupaPhase !== 'emerging') && b.mode !== 'burrow' && b.mode !== 'fly') {
+        drawBeetle(ctx, b, timeSec, hum);
+      }
     }
     for (const b of this.beetles) {
       if (b.mode === 'fly') drawBeetle(ctx, b, timeSec, hum);
