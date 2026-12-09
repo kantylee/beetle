@@ -30,24 +30,48 @@ export class BeetleAudio {
     }
   }
 
-  // 甲蟲硬殼頂撞咔噠聲
+  // 雙模態甲蟲硬殼碰撞＋瞬態咔噠聲
   playClash() {
     if (!this.enabled) return;
     this._ensureCtx();
     if (!this.ctx) return;
 
     const t = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(520 + Math.random() * 140, t);
-    osc.frequency.exponentialRampToValueAtTime(140, t + 0.065);
-    g.gain.setValueAtTime(0.11, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
-    osc.connect(g);
-    g.connect(this.ctx.destination);
-    osc.start(t);
-    osc.stop(t + 0.08);
+    const base = 480 + Math.random() * 130;
+    const modes = [
+      { ratio: 1.0, amp: 0.085, dur: 0.075 },
+      { ratio: 2.65, amp: 0.045, dur: 0.042 },
+    ];
+    for (const m of modes) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(base * m.ratio, t);
+      osc.frequency.exponentialRampToValueAtTime(base * m.ratio * 0.42, t + m.dur);
+      g.gain.setValueAtTime(m.amp, t);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + m.dur + 0.01);
+      osc.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + m.dur + 0.015);
+    }
+
+    const nLen = Math.max(40, Math.floor(this.ctx.sampleRate * 0.01));
+    const buf = this.ctx.createBuffer(1, nLen, this.ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < nLen; i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / nLen);
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 2400;
+    bp.Q.value = 1.6;
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.06, t);
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.ctx.destination);
+    noise.start(t);
   }
 
   // 泰坦天牛／長牙天牛招牌摩擦發聲（警戒嘶鳴）
@@ -179,24 +203,50 @@ export class BeetleAudio {
     src.start();
   }
 
-  // 敲擊老橡樹幹低沉空心木響
+  // 敲擊老橡樹幹 3 模態空心木腔共鳴＋木紋瞬態
   playKnock() {
     if (!this.enabled) return;
     this._ensureCtx();
     if (!this.ctx) return;
 
     const t = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(210, t);
-    osc.frequency.exponentialRampToValueAtTime(86, t + 0.11);
-    g.gain.setValueAtTime(0.16, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
-    osc.connect(g);
-    g.connect(this.ctx.destination);
-    osc.start(t);
-    osc.stop(t + 0.15);
+    const base = 165 + Math.random() * 20;
+    const modes = [
+      { ratio: 1.0, amp: 0.13, dur: 0.15 },
+      { ratio: 2.41, amp: 0.058, dur: 0.085 },
+      { ratio: 4.18, amp: 0.025, dur: 0.045 },
+    ];
+    for (const m of modes) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(base * m.ratio, t);
+      osc.frequency.exponentialRampToValueAtTime(base * m.ratio * 0.78, t + m.dur);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(m.amp, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + m.dur);
+      osc.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + m.dur + 0.015);
+    }
+
+    const nLen = Math.max(48, Math.floor(this.ctx.sampleRate * 0.015));
+    const buf = this.ctx.createBuffer(1, nLen, this.ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < nLen; i++) ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / nLen, 2.4);
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 920;
+    bp.Q.value = 1.4;
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.075, t);
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.ctx.destination);
+    noise.start(t);
   }
 
   // 幼蟲滿 2 分鐘開始築蛹室化蛹的溫潤地底脈動＋微光和弦

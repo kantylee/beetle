@@ -5,7 +5,18 @@
 // - ⚔️ 甲蟲友好相撲 ＋ 🪥 逗蟲毛刷撥弄反應
 
 import { BEETLE_CONFIG, LIFECYCLE_CONFIG } from '../shared/config.js';
+import { computeMatrixForce } from '../shared/species-matrix.js';
 import { BEETLE_SPECIES, BEETLE_SPECIES_MAP, drawBeetle, getLarvaInfo } from './species.js';
+
+const BEETLE_MATRIX = {
+  palawan: { palawan: 0.35, sumatra: 0.35, hercules: 0.35, caucasus: 0.35, goliath: -0.2 },
+  sumatra: { palawan: 0.35, sumatra: 0.35, hercules: 0.3, caucasus: 0.3 },
+  hercules: { palawan: 0.35, caucasus: 0.35, hercules: 0.25 },
+  caucasus: { hercules: 0.35, palawan: 0.35, caucasus: 0.25 },
+  titan: { '*': -0.45 },
+  macrodontia: { '*': -0.4 },
+  goliath: { palawan: -0.55, sumatra: -0.55, hercules: -0.5, caucasus: -0.5 },
+};
 
 export class BeetleColony {
   constructor(habitat, jellySystem, callbacks = {}) {
@@ -917,12 +928,24 @@ export class BeetleColony {
     }
 
     const dx = b.targetX - b.x;
-    if (Math.abs(dx) > 10) {
-      const dir = dx > 0 ? 1 : -1;
+    let matrixPush = 0;
+    if (!b.wantBurrow && !gFood) {
+      const mf = computeMatrixForce(b.species.id, b.x, b.y, this.beetles, BEETLE_MATRIX, {
+        rMin: 34,
+        rMax: 135,
+        strength: 12,
+        getId: (o) => o.species.id,
+        skip: (o) => o === b || o.mode !== 'ground',
+      });
+      matrixPush = mf.fx;
+    }
+    if (Math.abs(dx) > 10 || Math.abs(matrixPush) > 4) {
       const baseSpd = b.species.id === 'megasoma' ? 30 : 44;
       const spd = baseSpd * (b.wantBurrow ? 1.25 : (hab.isDay ? 0.55 : (hab.torch.on ? 1.3 : 1.0)));
-      b.x += dir * spd * dt;
-      b.facing = dir;
+      const dirVx = Math.abs(dx) > 10 ? Math.sign(dx) * spd : 0;
+      const netVx = dirVx + matrixPush;
+      b.x += netVx * dt;
+      if (Math.abs(netVx) > 2) b.facing = netVx > 0 ? 1 : -1;
       b.moving = true;
     } else {
       b.stateTimer -= dt;

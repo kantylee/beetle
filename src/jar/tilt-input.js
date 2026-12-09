@@ -1,6 +1,7 @@
 // 陀螺儀傾斜 + 手機搖晃偵測（搖鈴節拍！）+ 觸控拖曳整合控制器
 
 import { JAR_CONFIG } from '../shared/config.js';
+import { AdaptiveShakeDetector, TiltSmoother } from '../shared/motion-filter.js';
 
 export class TiltInput {
   constructor(onStatus, onShake) {
@@ -11,7 +12,8 @@ export class TiltInput {
     this.manualAngle = 0;
     this.smoothedAngle = 0;
     this.isDragging = false;
-    this._lastShakeAt = 0;
+    this._smoother = new TiltSmoother();
+    this._shake = new AdaptiveShakeDetector();
     this._orientationHandler = this._handleOrientation.bind(this);
     this._motionHandler = this._handleMotion.bind(this);
   }
@@ -53,22 +55,15 @@ export class TiltInput {
 
   _handleOrientation(ev) {
     if (ev.gamma == null) return;
-    let angle = ev.gamma;
-    if (Math.abs(ev.beta || 0) > 120) angle = -angle;
-    this.sensorAngle = Math.max(-JAR_CONFIG.maxTiltDeg, Math.min(JAR_CONFIG.maxTiltDeg, angle * 1.25));
+    this.sensorAngle = this._smoother.feedOrientation(ev.gamma, ev.beta, 1.25, JAR_CONFIG.maxTiltDeg);
   }
 
   _handleMotion(ev) {
     const acc = ev.accelerationIncludingGravity || ev.acceleration;
     if (!acc) return;
-    const mag = Math.hypot(acc.x || 0, acc.y || 0, acc.z || 0);
-    // 搖晃峰值超過閾值即觸發一次搖鈴節拍！
-    if (mag > 19.5) {
-      const now = performance.now();
-      if (now - this._lastShakeAt > 240) {
-        this._lastShakeAt = now;
-        this.onShake(Math.min(1.5, (mag - 14) / 12));
-      }
+    const res = this._shake.feed(acc.x || 0, acc.y || 0, acc.z || 0, performance.now());
+    if (res.triggered) {
+      this.onShake(res.intensity, res.bpm);
     }
   }
 
