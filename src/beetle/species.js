@@ -3,7 +3,14 @@
 // 獨角仙、毛象大兜蟲、長頸鹿鋸鍬、黃金鬼鍬形蟲（高濕透亮金光）、彩虹鍬形蟲（虹彩漸變）、大王花金龜（展翅低飛）
 
 import { GLOW_PALETTE, LIFECYCLE_CONFIG } from '../shared/config.js';
+import { ProceduralGait } from '../shared/leg-ik.js';
 import { glowCircle, glowDot, glowLine, glowStroke } from './glow-draw.js';
+
+const BEETLE_LEG_DEFS = [
+  { hipX: -11, hipY: -8, restX: -18, restY: 2, l1: 7.8, l2: 8.2, bendDir: -1, group: 0 },
+  { hipX: -1, hipY: -8, restX: -3, restY: 2, l1: 7.2, l2: 7.6, bendDir: -1, group: 1 },
+  { hipX: 9, hipY: -8, restX: 17, restY: 2, l1: 7.8, l2: 8.2, bendDir: 1, group: 0 },
+];
 
 export const BEETLE_SPECIES = [
   {
@@ -570,23 +577,44 @@ function drawAdultBeetle(ctx, b, timeSec, humidity = 68, opts = {}) {
   }
   ctx.scale(b.facing * scale * (1 - digProg * 0.2), scale * (1 - digProg * 0.2));
 
-  // ---------- 1. 六隻帶鉤跗節足（交替步態！） ----------
+  // ---------- 1. 六隻帶鉤跗節足（世界座標鎖腳＋兩骨解析 IK 交替步態！） ----------
   const legColor = sp.id === 'goliath' ? '#e8f4ff' : core;
-  const legs = [
-    { bx: -11, dx: -16, phase: 0 },
-    { bx: -1,  dx: -2,  phase: Math.PI },
-    { bx: 9,   dx: 15,  phase: 0.5 },
-  ];
-  const activeStep = b.moving || isEmerging;
-  for (const lg of legs) {
-    const step = activeStep ? Math.sin(walkCycle + lg.phase) * 3.8 : 0;
-    const lift = activeStep ? Math.max(0, -Math.cos(walkCycle + lg.phase)) * 3.0 : 0;
-    const frontLift = (lg.bx > 5 && b.rearTimer > 0) ? -9 : 0;
-    glowStroke(ctx, legColor, glow, 1.5, 6, () => {
-      ctx.moveTo(lg.bx, -8);
-      ctx.lineTo(lg.dx + step * 0.5, -4 + frontLift * 0.6 - lift);
-      ctx.lineTo(lg.dx + step + (lg.bx > 0 ? 3 : -3), 2 + frontLift - lift * 0.6);
-    });
+  const useIK = !isFlying && !isTossed && !isEmerging && !(b.rearTimer > 0) && digProg < 0.05;
+  if (useIK) {
+    if (!b._gait) {
+      b._gait = new ProceduralGait(BEETLE_LEG_DEFS, {
+        stepThreshold: 9.5,
+        stepHeight: 3.8,
+        stepSpeed: 8.5,
+        leadFactor: 0.34,
+        liftAxis: 'up',
+      });
+    }
+    const ikLegs = b._gait.updateAndSolve(b.x, b.y, b.surfaceAngle || 0, b.facing * scale, scale, timeSec);
+    for (const lg of ikLegs) {
+      glowStroke(ctx, legColor, glow, 1.5, 6, () => {
+        ctx.moveTo(lg.hx, lg.hy);
+        ctx.lineTo(lg.kx, lg.ky);
+        ctx.lineTo(lg.fx, lg.fy);
+      });
+    }
+  } else {
+    const legs = [
+      { bx: -11, dx: -16, phase: 0 },
+      { bx: -1,  dx: -2,  phase: Math.PI },
+      { bx: 9,   dx: 15,  phase: 0.5 },
+    ];
+    const activeStep = b.moving || isEmerging;
+    for (const lg of legs) {
+      const step = activeStep ? Math.sin(walkCycle + lg.phase) * 3.8 : 0;
+      const lift = activeStep ? Math.max(0, -Math.cos(walkCycle + lg.phase)) * 3.0 : 0;
+      const frontLift = (lg.bx > 5 && b.rearTimer > 0) ? -9 : 0;
+      glowStroke(ctx, legColor, glow, 1.5, 6, () => {
+        ctx.moveTo(lg.bx, -8);
+        ctx.lineTo(lg.dx + step * 0.5, -4 + frontLift * 0.6 - lift);
+        ctx.lineTo(lg.dx + step + (lg.bx > 0 ? 3 : -3), 2 + frontLift - lift * 0.6);
+      });
+    }
   }
 
   // ---------- 2. 大王花金龜展翅飛行膜翅 ----------

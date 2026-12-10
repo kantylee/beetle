@@ -192,7 +192,6 @@ function triggerKnock(strength = 1.0) {
     knockBtn.classList.add('pulse');
     setTimeout(() => knockBtn.classList.remove('pulse'), 180);
   }
-  if (navigator.vibrate) navigator.vibrate([18, 25, 18]);
   jarAudio.play('knock');
   showFeedback('🪵 敲響樹幹！喚醒甲蟲或助威相撲！');
 }
@@ -319,7 +318,6 @@ mistBtn.addEventListener('pointerdown', () => {
   link.send(MSG_TYPE.MIST, { xNorm: 0.25 + Math.random() * 0.5, strength: 1.0 }, 'tank');
   mistBtn.classList.add('pulse');
   setTimeout(() => mistBtn.classList.remove('pulse'), 180);
-  if (navigator.vibrate) navigator.vibrate([12, 20, 12]);
   jarAudio.play('mist');
   showFeedback('💦 保濕噴霧滋潤腐植土！黃金鬼鍬形蟲金光更透亮');
 });
@@ -333,13 +331,11 @@ function showFeedback(text) {
 }
 
 link.on(MSG_TYPE.SUMO, (data) => {
-  if (navigator.vibrate) navigator.vibrate([20, 30, 20]);
   jarAudio.play('sumo');
   showFeedback(`⚔️ ${data.winner} 勝出舉足炫耀！`);
 });
 
 link.on(MSG_TYPE.EAT, (data) => {
-  if (navigator.vibrate) navigator.vibrate(data.isFavorite ? [14, 22, 14] : 12);
   jarAudio.play(data.isFavorite ? 'eatFav' : 'eat');
   showFeedback(data.isFavorite ? `💛 ${data.species} 超愛${data.food}！` : `🍯 ${data.species} · ${data.food}`);
 });
@@ -351,12 +347,10 @@ link.on(MSG_TYPE.BURROW, (data) => {
 
 link.on(MSG_TYPE.METAMORPHOSIS, (data) => {
   if (data?.stage === 'adult') {
-    if (navigator.vibrate) navigator.vibrate([15, 25, 15, 25, 30]);
     jarAudio.play('eclose');
     const mmText = data.lengthMm ? `（${Number(data.lengthMm).toFixed(1)} mm）` : '';
     showFeedback(`✨ ${data.species} 羽化破土成蟲${mmText}！`);
   } else {
-    if (navigator.vibrate) navigator.vibrate([14, 24, 14]);
     jarAudio.play('pupate');
     showFeedback(`🥚 ${data.species} 開始在土中築蛹室變態！`);
   }
