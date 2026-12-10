@@ -569,7 +569,10 @@ function drawAdultBeetle(ctx, b, timeSec, humidity = 68, opts = {}) {
   }
 
   ctx.save();
-  ctx.translate(b.x, b.y + (isFlying ? Math.sin(timeSec * 22 + b.phase) * 2.5 : 0) + digProg * 14);
+  if (isDigging) {
+    ctx.globalAlpha = Math.max(0.18, 1 - digProg * 0.82);
+  }
+  ctx.translate(b.x, b.y + (isFlying ? Math.sin(timeSec * 22 + b.phase) * 2.5 : 0) + digProg * 22);
   if (isTossed) {
     ctx.rotate(b.spinAngle || 0);
   } else {

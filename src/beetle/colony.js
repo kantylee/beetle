@@ -226,10 +226,10 @@ export class BeetleColony {
   // ☀️/🌙 日夜切換時的即時鮮明反應！
   onDayNightChange(isDay) {
     if (isDay) {
-      // 白天：大王花金龜與彩虹鍬愛曬太陽繼續活動，其餘夜行兜鍬天牛主動下樹鑽進腐植土躲光睡覺！
+      // 白天：大王花金龜愛曬太陽繼續活動，其餘夜行兜鍬天牛主動下樹鑽進腐植土躲光睡覺！
       for (const b of this.beetles) {
-        if (b.mode === 'larva' || b.mode === 'pupa') continue;
-        const diurnal = b.species.id === 'goliath' || b.species.id === 'rainbow';
+        if (b.mode === 'larva' || b.mode === 'pupa' || b.mode === 'burrow' || b.mode === 'digging') continue;
+        const diurnal = b.species.id === 'goliath';
         if (diurnal) {
           b.wantBurrow = false;
           continue;
@@ -248,9 +248,9 @@ export class BeetleColony {
           // 立刻快步朝向連通地面的樹幹端點爬下去！
           b.targetLogU = b.logIdx === 2 ? 0.94 : 0.06;
         } else if (b.mode === 'ground') {
-          // 地面甲蟲 0.2~0.9 秒內直接低頭開挖鑽進腐植土！
+          // 地面甲蟲 0.15~0.55 秒內直接低頭開挖鑽進腐植土！
           b.targetX = b.x;
-          b.stateTimer = 0.2 + Math.random() * 0.7;
+          b.stateTimer = 0.15 + Math.random() * 0.4;
         }
       }
     } else {
@@ -533,19 +533,23 @@ export class BeetleColony {
           b.mode = 'burrow';
           b.y = hab.groundY + 2;
           b.burrowTimer = hab.isDay ? 22 : (6 + Math.random() * 5);
+          b.burrowElapsed = 0;
           hab.spawnSoilPuff(b.x, hab.groundY);
           this.onBurrow({ species: b.species.name, action: '鑽進腐植土裡休息了' });
         }
       } else if (b.mode === 'burrow') {
         b.burrowTimer -= dt;
+        b.burrowElapsed = (b.burrowElapsed || 0) + dt;
         // 在呼吸小土丘裡睡覺時持續冒出可愛的 z 符號！
         if (Math.random() < dt * (hab.isDay ? 0.55 : 0.35)) {
           hab.spawnFloatingIcon(b.x + 8, b.y - 20, 'z', '#e8f5c8');
         }
-        // 夜間／手電筒照到附近／果凍香氣飄來，立刻破土而出！
+        // 夜間／手電筒照到附近／夜間果凍香氣飄來，立刻破土而出！（白天不會被舊果凍秒彈回地面）
         const torchNear = hab.torch.on && Math.abs(b.x - hab.torch.x) < 185;
-        const aromaJelly = this.jellies.items.find((it) => Math.abs(it.x - b.x) < 230);
-        if (!hab.isDay && !b.wantBurrow && b.burrowTimer <= 0 || torchNear || aromaJelly) {
+        const aromaJelly = (!hab.isDay || b.burrowElapsed > 3.5)
+          ? this.jellies.items.find((it) => Math.abs(it.x - b.x) < (hab.isDay ? 95 : 230) && (!hab.isDay || (it.age || 0) < 2.2))
+          : null;
+        if ((!hab.isDay && !b.wantBurrow && b.burrowTimer <= 0) || torchNear || aromaJelly) {
           b.mode = 'ground';
           b.wantBurrow = false;
           b.y = hab.groundY - 1;
@@ -716,10 +720,18 @@ export class BeetleColony {
       b.surfaceAngle = 0;
       b.rearTimer = 1.6;
       b.eclosionGlow = LIFECYCLE_CONFIG.eclosionGlowSec;
-      b.burrowCooldown = 18 + Math.random() * 10;
+      const diurnal = b.species.id === 'goliath';
+      if (hab.isDay && !diurnal) {
+        b.wantBurrow = true;
+        b.burrowCooldown = 0;
+        b.stateTimer = 2.4;
+        b.targetX = b.x;
+      } else {
+        b.burrowCooldown = 18 + Math.random() * 10;
+        b.stateTimer = 2 + Math.random() * 3;
+        b.targetX = Math.max(48, Math.min(hab.w - 48, b.x + b.facing * (45 + Math.random() * 65)));
+      }
       b.sumoCooldown = 5 + Math.random() * 4;
-      b.stateTimer = 2 + Math.random() * 3;
-      b.targetX = Math.max(48, Math.min(hab.w - 48, b.x + b.facing * (45 + Math.random() * 65)));
       hab.spawnSoilPuff(b.x, hab.groundY);
       hab.spawnMetamorphosisSparks(b.x, b.y - 10, b.species.palette.core, b.species.palette.glow, 18);
       hab.spawnFloatingIcon(b.x, b.y - 28, '✨', b.species.palette.core);
@@ -864,8 +876,8 @@ export class BeetleColony {
         b.surfaceAngle = 0;
         b.x = hab.logs[0].p0.x + 12;
         b.y = hab.groundY - 1;
-        b.targetX = b.wantBurrow ? (b.x + 16 + Math.random() * 75) : (80 + Math.random() * (hab.w - 160));
-        if (b.wantBurrow) b.stateTimer = 0.25;
+        b.targetX = b.wantBurrow ? b.x : (80 + Math.random() * (hab.w - 160));
+        if (b.wantBurrow) b.stateTimer = 0.12;
         return;
       } else if (b.logIdx === 2 && b.logU >= 0.90) {
         // 右側斜坡朽木右端 → 直達腐植土地面！
@@ -874,8 +886,8 @@ export class BeetleColony {
         b.surfaceAngle = 0;
         b.x = hab.logs[2].p2.x - 14;
         b.y = hab.groundY - 1;
-        b.targetX = b.wantBurrow ? (b.x - 16 - Math.random() * 75) : (80 + Math.random() * (hab.w - 160));
-        if (b.wantBurrow) b.stateTimer = 0.25;
+        b.targetX = b.wantBurrow ? b.x : (80 + Math.random() * (hab.w - 160));
+        if (b.wantBurrow) b.stateTimer = 0.12;
         return;
       }
 
